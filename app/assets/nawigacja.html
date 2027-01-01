@@ -1,0 +1,2733 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radar Mareckiego — nawigacja motorowerowa</title>
+<link rel="stylesheet" href="maplibre-gl.css">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background:#11130e; color:#f0ebdb; font-family:"Roboto Condensed",sans-serif; }
+  #map { position:absolute; inset:0; background:#11130e; }
+  .maplibregl-canvas { filter: invert(90%) hue-rotate(180deg) brightness(0.9) contrast(0.9); }
+  #panel {
+    position:absolute; top:0; left:0; right:0; z-index:1000; padding:10px;
+    background:linear-gradient(rgba(17,19,14,.96), rgba(17,19,14,.75) 85%, rgba(17,19,14,0));
+    max-height:100%; overflow-y:auto; -webkit-overflow-scrolling:touch;
+  }
+  #title { font-size:19px; font-weight:bold; margin-bottom:8px; color:#e8a33d; letter-spacing:.04em; }
+  #title small { color:#a8a794; font-size:13px; font-weight:normal; }
+  #search-row { display:flex; gap:8px; flex-wrap:wrap; }
+  #q {
+    flex:1 1 100%; min-width:0; width:100%; padding:13px 14px; font-size:17px; border-radius:8px;
+    border:2px solid #5c5236; background:#1b1e16; color:#fff; outline:none;
+  }
+  #q:focus { border-color:#e8a33d; }
+  button {
+    padding:11px 10px; font-size:14px; font-weight:bold; border-radius:8px;
+    border:2px solid #5c5236; background:#1b1e16; color:#f0ebdb;
+    max-width:100%; min-width:0; line-height:1.25; text-align:center;
+    white-space:normal; overflow-wrap:break-word; hyphens:none;
+  }
+  #go { background:#e8a33d; border-color:#e8a33d; color:#11130e; }
+  #go, #go-stop { flex:1 1 0; min-width:0; white-space:normal; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .chips button { padding:9px 8px; font-size:13.5px; flex:1 1 44%; min-width:0; white-space:normal; }
+  .chips button.on { background:#332a18; border-color:#e8a33d; color:#fff; }
+  #results, #places, #poi, #routes-list, #tracks-list { margin-top:8px; }
+  .route-row .nm { flex:1 1 auto; min-width:0; white-space:normal; line-height:1.3; overflow-wrap:break-word; }
+  .route-row .meta { display:block; color:#a8a794; font-size:12.5px; margin-top:2px; }
+  .route-row button.del-confirm { background:#ef4444; border-color:#ef4444; color:#fff; }
+  .name-input { flex:1; min-width:0; padding:10px 12px; font-size:16px; border-radius:8px;
+    border:2px solid #5c5236; background:#1b1e16; color:#fff; outline:none; }
+  .name-input:focus { border-color:#e8a33d; }
+  .result {
+    display:block; width:100%; text-align:left; margin-top:6px; font-weight:normal; overflow-wrap:break-word;
+    font-size:15px; line-height:1.35;
+  }
+  .result b { font-size:16px; }
+  .sect { color:#c98f4e; font-size:13px; font-weight:bold; letter-spacing:.08em; text-transform:uppercase; margin:10px 0 2px; }
+  #hint { color:#a8a794; font-size:13px; margin-top:8px; line-height:1.4; }
+  #stops { margin-top:8px; }
+  .stop-row {
+    display:flex; align-items:center; gap:6px; margin-top:6px;
+    background:rgba(27,30,22,.95); border:2px solid #3d3a2c; border-radius:8px;
+    padding:8px 10px; font-size:15px;
+  }
+  .stop-row .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .stop-row button { padding:7px 8px; font-size:13px; flex:0 1 auto; }
+  .stop-row.dest { border-color:#ef4444; }
+  #maneuver {
+    position:absolute; top:0; left:0; right:0; z-index:1001; display:none;
+    background:rgba(17,19,14,.94); border-bottom:3px solid #e8a33d;
+    padding:14px 16px 12px;
+  }
+  #maneuver .dist { font-size:30px; font-weight:bold; color:#e8a33d; }
+  #maneuver .instr { font-size:21px; font-weight:bold; line-height:1.3; margin-top:2px; }
+  #maneuver .next { color:#a8a794; font-size:14px; margin-top:4px; }
+  #maneuver { padding-right:64px; }
+  #man-hide {
+    position:absolute; top:10px; right:10px; width:42px; height:42px;
+    border-radius:50%; padding:0; font-size:20px; line-height:1;
+  }
+  /* zwiniety baner manewru: mala pigulka w lewym gornym rogu mapy */
+  #man-mini {
+    position:absolute; left:10px; top:10px; z-index:1001; display:none;
+    align-items:center; gap:9px; border-radius:999px; max-width:calc(100% - 20px);
+    padding:9px 16px 9px 12px; font-size:19px; font-weight:bold;
+    background:rgba(17,19,14,.92); border:2px solid #e8a33d; color:#f0ebdb;
+  }
+  #man-mini .arr { font-size:24px; color:#e8a33d; line-height:1; }
+  #man-mini.radar { border-color:#fb923c; }
+  /* znak limitu predkosci jak drogowy */
+  .limit-sign {
+    display:inline-flex; align-items:center; justify-content:center; flex:none;
+    width:54px; height:54px; border-radius:50%; background:#fff; color:#111;
+    border:7px solid #dc2626; font-size:21px; font-weight:800; line-height:1;
+  }
+  #bottom-mini .limit-sign { width:48px; height:48px; border-width:6px; font-size:19px; }
+  #speed-wrap { display:flex; align-items:center; gap:10px; min-width:0; }
+  #radar-warn {
+    display:none; margin-top:8px; background:#7c2d12; border:2px solid #fb923c;
+    border-radius:6px; padding:8px 12px; font-size:16px; font-weight:bold; color:#fff;
+  }
+  #bottom {
+    position:absolute; left:0; right:0; bottom:0; z-index:1001; display:none;
+    background:rgba(17,19,14,.94); border-top:2px solid #3d3a2c;
+    padding:10px 14px calc(10px + env(safe-area-inset-bottom));
+  }
+  /* ETA pod predkoscia na cala szerokosc panelu (jak w poziomie):
+     wczesniej kolumna ETA z min-width:120px obok predkosci, znaku
+     limitu i kompasu nie miescila sie w pionie i napis wychodzil
+     pod przycisk zwijania albo poza ekran, zwlaszcza przy duzej
+     czcionce systemowej */
+  #bottom .row { display:grid; grid-template-columns:minmax(0,1fr) 62px;
+    align-items:center; gap:8px; row-gap:4px; }
+  button .tico, .sect .tico, #title .tico { margin-right:6px; vertical-align:-3px; }
+  .stop-row .nm .tico { margin-right:5px; vertical-align:-3px; }
+  #nav-btns button .tico, .chips button .tico { margin-right:4px; }
+  #stop .tico, #start .tico { color:#fff; }
+  #start .tico { color:#11130e; }
+  .alt-btn.on .tico { color:#ffd27a; }
+  #speed { font-size:40px; font-weight:bold; min-width:86px; line-height:1; }
+  #speed small { font-size:14px; color:#a8a794; font-weight:normal; }
+  #speed.over { color:#ef4444; }
+  #compass { font-size:11px; text-align:center; width:62px; min-width:0;
+    color:#e8a33d; line-height:1.25; overflow:hidden; }
+  #compass .arr { display:inline-block; line-height:0; }
+  #compass .arr .tico svg { width:26px; height:26px; }
+  #comp-dir { display:block; overflow-wrap:normal; word-break:normal; }
+  #eta { grid-column:1 / -1; min-width:0; font-size:15px; line-height:1.45; overflow-wrap:break-word; word-break:normal; }
+  #eta b, #fuel b, #summary b, #maneuver .dist, #man-mini-dist, #mini-dist { white-space:nowrap; }
+  #fuel, #summary, #msg, .route-row .meta { overflow-wrap:normal; word-break:normal; }
+  #eta b { font-size:18px; }
+  #fuel {
+    margin-top:8px; background:rgba(27,30,22,.95); border:2px solid #3d3a2c;
+    border-radius:8px; padding:8px 10px; font-size:14.5px; line-height:1.45;
+  }
+  #fuel b { color:#e8a33d; }
+  #fuel .ok { color:#4ade80; font-weight:bold; }
+  #fuel .bad { color:#ef4444; font-weight:bold; }
+  #fuel.warn { border-color:#ef4444; }
+  #fuel-bar-wrap { height:10px; background:#2a2d22; border-radius:5px;
+    overflow:hidden; margin-top:6px; }
+  #fuel-bar { height:100%; width:100%; background:#4ade80; border-radius:5px; }
+  #fuel-bar.low { background:#e8a33d; }
+  #fuel-bar.crit { background:#ef4444; }
+  .fuel-level { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+  .fuel-level input { width:84px; padding:9px 10px; font-size:16px; border-radius:8px;
+    border:2px solid #5c5236; background:#1b1e16; color:#fff; outline:none; }
+  .fuel-level button { padding:9px 10px; font-size:13.5px; flex:1 1 auto; }
+  #mini-fuel { color:#e8a33d; font-weight:bold; white-space:nowrap; }
+  #mini-fuel.bad { color:#ef4444; }
+  /* siatka 3x2: kazdy przycisk ma ok. 110px, napisy mieszcza sie
+     w ramkach takze przy powiekszonej czcionce systemowej */
+  #nav-btns { display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:6px; margin-top:8px; }
+  #nav-btns button { min-width:0; min-height:56px; padding:8px 4px; font-size:13px;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:3px; line-height:1.2; overflow-wrap:break-word; hyphens:none; }
+  #nav-btns button .tico { margin-right:0; }
+  #nav-btns button .tico svg { width:20px; height:20px; }
+  #bottom .chips button { min-width:0; }
+  #stop { background:#ef4444; border-color:#ef4444; color:#fff; }
+  #bottom .row { padding-right:50px; }
+  #bottom-hide {
+    position:absolute; top:8px; right:10px; width:42px; height:42px;
+    border-radius:50%; padding:0; font-size:20px; line-height:1;
+  }
+  /* zwiniety dolny panel: mala pigulka w lewym dolnym rogu mapy */
+  #bottom-mini {
+    position:absolute; left:10px; bottom:calc(12px + env(safe-area-inset-bottom));
+    z-index:1001; display:none; align-items:center; gap:9px;
+    border-radius:999px; padding:9px 14px 9px 11px; font-size:14px;
+    max-width:calc(100% - 20px); flex-wrap:wrap; row-gap:2px;
+    background:rgba(17,19,14,.92); border:2px solid #e8a33d; color:#f0ebdb;
+  }
+  #bottom-mini .chev { font-size:20px; color:#e8a33d; line-height:1; }
+  #mini-speed { font-size:32px; font-weight:bold; line-height:1; }
+  #mini-speed small { font-size:13px; color:#a8a794; font-weight:normal; }
+  #mini-dist { color:#a8a794; }
+  #bottom-mini.over { border-color:#ef4444; }
+  #bottom-mini.over #mini-speed { color:#ef4444; }
+  body.nav-collapsed #locate { bottom:calc(84px + env(safe-area-inset-bottom)); }
+  #summary {
+    position:absolute; left:10px; right:10px; bottom:26px; z-index:1001; display:none;
+    background:rgba(27,30,22,.97); border:2px solid #e8a33d; border-radius:8px;
+    padding:14px 16px; font-size:15px; line-height:1.5; max-height:55%; overflow-y:auto;
+  }
+  #summary b.big { font-size:20px; }
+  #summary .row { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  #summary .row button { flex:1 1 28%; min-width:0; padding:11px 6px; }
+  #start { background:#e8a33d; border-color:#e8a33d; color:#11130e; font-size:16px; }
+  .alt-btn { width:100%; text-align:left; margin-top:6px; font-weight:normal; overflow-wrap:break-word; }
+  .alt-btn.on { border-color:#e8a33d; background:#332a18; color:#fff; }
+  #msg {
+    position:absolute; left:10px; right:10px; bottom:26px; z-index:1002; display:none;
+    background:rgba(27,30,22,.97); border:1px solid #e8a33d; border-radius:8px;
+    padding:14px 16px; font-size:16px; line-height:1.45;
+  }
+  #locate {
+    position:absolute; right:10px; bottom:150px; z-index:999; width:48px; height:48px;
+    border-radius:50%; font-size:22px; padding:0;
+  }
+  /* kompas: przelacza kierunek jazdy w gore / polnoc w gore;
+     tarcza z N obraca sie wzgledem mapy, wiec N zawsze wskazuje polnoc */
+  #orient {
+    position:absolute; right:10px; bottom:206px; z-index:999; width:48px; height:48px;
+    border-radius:50%; padding:0; overflow:hidden;
+    background:rgba(17,19,14,.92); border:2px solid #6b6752;
+  }
+  #orient.on { border-color:#e8a33d; }
+  #orient-dial { position:absolute; inset:0; }
+  #orient-dial .tico { position:absolute; left:50%; top:50%;
+    transform:translate(-50%,-50%); line-height:0; }
+  #orient-dial .tico svg { width:22px; height:22px; }
+  #orient-n { position:absolute; left:50%; top:1px; transform:translateX(-50%);
+    font-size:11px; font-weight:bold; color:#e8a33d; line-height:1; }
+  body.nav-collapsed #orient { bottom:140px; }
+  .me-dot {
+    position:relative; width:26px; height:26px; border-radius:50%;
+    background:rgba(17,19,14,.85); border:3px solid #fff;
+    box-shadow:0 0 0 6px rgba(232,163,61,.35);
+  }
+  /* strzalka kierunku jazdy wewnatrz znacznika; obraca ja JS
+     wzgledem obrotu mapy (przy heading-up wskazuje w gore) */
+  .me-arrow { position:absolute; left:50%; top:50%; width:0; height:0;
+    border-left:7px solid transparent; border-right:7px solid transparent;
+    border-bottom:15px solid #e8a33d;
+    transform:translate(-50%,-58%); transform-origin:50% 58%;
+    filter:drop-shadow(0 0 1.5px #11130e); }
+
+
+  /* odtwarzacz Metrolist: zwijany do przycisku z nutka po prawej stronie
+     mapy; pozycje (bottom) ustawia JS tak, by nie nachodzil na baner
+     manewru ani panel jazdy */
+  #music-wrap {
+    position:absolute; right:10px; bottom:210px; z-index:1002;
+    display:flex; flex-direction:column; align-items:flex-end; gap:8px;
+  }
+  #music-mini {
+    width:48px; height:48px; border-radius:50%; padding:0; line-height:1;
+    background:rgba(17,19,14,.92); border:2px solid #e8a33d;
+  }
+  #music-mini .tico svg { width:24px; height:24px; }
+  #music-panel {
+    display:none; width:min(330px, calc(100vw - 20px));
+    background:rgba(17,19,14,.96); border:2px solid #e8a33d;
+    border-radius:10px; padding:10px; max-height:60vh; overflow-y:auto;
+  }
+  #music-wrap.open #music-panel { display:block; }
+  #music-title {
+    display:flex; align-items:center; gap:6px; color:#e8a33d;
+    font-size:15px; font-weight:bold; letter-spacing:.04em; margin-bottom:8px;
+  }
+  #music-title .sp { flex:1; }
+  #music-hide {
+    width:34px; height:34px; border-radius:50%; padding:0; flex:none; line-height:1;
+  }
+  #music-btns { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px; }
+  #music-btns button {
+    min-width:0; min-height:52px; padding:6px 1px; font-size:11px;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:3px; line-height:1.15; overflow:hidden;
+  }
+  /* etykieta w osobnym span: goly tekst w flex-kolumnie nie kurczy sie
+     do ramki przycisku i wychodzil poza nia przy duzej czcionce */
+  #music-btns button .lbl, #nav-btns button .lbl {
+    display:block; min-width:0; max-width:100%; text-align:center;
+    white-space:normal; overflow-wrap:break-word; word-break:normal;
+  }
+  #music-btns button .tico { margin-right:0; }
+  #music-btns button .tico svg { width:20px; height:20px; }
+  #music-open, #music-get { width:100%; margin-top:8px; padding:11px 8px; }
+  #music-missing { display:none; color:#f0ebdb; font-size:14px; line-height:1.45; }
+  #music-missing .dim { color:#a8a794; font-size:13px; }
+
+  /* ---- orientacja pozioma: waskie panele z boku, mapa ma wiekszosc ekranu ---- */
+  @media (orientation: landscape) and (min-width: 600px) {
+    #panel {
+      right:auto; bottom:0; width:min(38%, 420px); max-height:none; padding:8px;
+      background:linear-gradient(90deg, rgba(17,19,14,.96), rgba(17,19,14,.82) 88%, rgba(17,19,14,0));
+    }
+    #title { font-size:16px; margin-bottom:6px; }
+    #title small { font-size:12px; }
+    #q { padding:10px 12px; font-size:16px; }
+    .chips button { padding:8px 7px; font-size:12.5px; }
+    /* baner manewru: kompaktowa karta w lewym gornym rogu, nie zaslania mapy */
+    #maneuver {
+      right:auto; width:min(34%, 380px); max-height:44%; overflow-y:auto;
+      border-right:3px solid #e8a33d; border-bottom-right-radius:14px;
+      padding:8px 52px 8px 12px;
+    }
+    #maneuver .dist { font-size:22px; line-height:1.1; }
+    #maneuver .instr { font-size:16px; line-height:1.25; }
+    #maneuver .next {
+      font-size:12px; margin-top:2px;
+      white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    }
+    #man-hide { top:8px; right:8px; width:36px; height:36px; font-size:17px; }
+    #radar-warn { font-size:13px; padding:6px 9px; margin-top:6px; }
+    /* zwiniety baner: mala pigulka w rogu */
+    #man-mini { left:8px; top:8px; gap:7px; padding:7px 14px 7px 11px; font-size:16px; }
+    #man-mini .arr { font-size:20px; }
+    #bottom {
+      right:auto; width:min(40%, 430px); max-height:calc(100% - 76px); overflow-y:auto;
+      border-right:2px solid #3d3a2c; border-top-right-radius:14px;
+      padding:8px 12px calc(8px + env(safe-area-inset-bottom));
+    }
+    /* ETA pod predkoscia na cala szerokosc panelu: kolumna dystansu
+       nigdy nie jest sciskana do jednej litery przy duzej czcionce */
+    #bottom .row { grid-template-columns:minmax(0,1fr) 58px; row-gap:4px; }
+    #speed-wrap { min-width:0; }
+    #compass { width:58px; }
+    #eta { grid-column:1 / -1; min-width:0; white-space:normal; }
+    #bottom .chips { flex-wrap:nowrap; }
+    #bottom .chips button { flex:1 1 0; }
+    #speed { font-size:32px; min-width:70px; }
+    .limit-sign { width:46px; height:46px; border-width:6px; font-size:18px; }
+    #nav-btns button { padding:6px 4px; font-size:12.5px; min-height:46px; }
+    #fuel { font-size:13px; line-height:1.4; }
+    #bottom-mini { left:8px; padding:7px 14px 7px 11px; }
+    #mini-speed { font-size:28px; }
+    #bottom-mini .limit-sign { width:42px; height:42px; border-width:5px; font-size:17px; }
+    #summary, #msg {
+      left:auto; right:10px; width:min(44%, 480px); bottom:10px; max-height:84%;
+      padding:10px 13px; font-size:14px;
+    }
+    #summary b.big { font-size:18px; }
+    #locate { bottom:88px; width:44px; height:44px; }
+    #orient { bottom:140px; width:44px; height:44px; }
+    body.nav-collapsed #orient { bottom:140px; }
+    #music-wrap { top:8px; bottom:auto !important; right:8px; }
+    #music-panel { width:min(340px, calc(100vw - 16px)); max-height:calc(100vh - 76px); }
+  }
+  /* niski ekran w poziomie: jeszcze mniejsze napisy, zeby nic nie uciekalo */
+  @media (orientation: landscape) and (min-width: 600px) and (max-height: 500px) {
+    #maneuver { max-height:48%; }
+    #maneuver .dist { font-size:20px; }
+    #maneuver .instr { font-size:15px; }
+    #maneuver .next { font-size:11px; }
+    #speed { font-size:28px; }
+    #eta { font-size:13px; }
+    #fuel { font-size:12.5px; padding:6px 8px; margin-top:6px; }
+    #mini-fuel { font-size:13px; }
+    #eta b { font-size:15px; }
+    #title { font-size:15px; }
+  }
+  /* tryby trasy: Spokojna / Normalna / Najkrotsza */
+  #mode-row { display:flex; gap:6px; margin-top:8px; }
+  #mode-row .mode-lbl { align-self:center; color:#a8a794; font-size:13px;
+    font-weight:bold; flex:none; }
+  #mode-row button, #route-panel .mode-btns button {
+    flex:1 1 0; min-width:0; padding:10px 4px; font-size:13.5px;
+    white-space:normal; overflow-wrap:break-word; line-height:1.2; }
+  #junction-row { display:flex; margin-top:6px; }
+  #junction-row button { flex:1 1 0; min-width:0; padding:10px 4px;
+    font-size:13.5px; white-space:normal; overflow-wrap:break-word;
+    line-height:1.2; }
+  #junction-row button.on { background:#332a18; border-color:#e8a33d;
+    color:#fff; }
+  #mode-row button.on, #route-panel button.on {
+    background:#332a18; border-color:#e8a33d; color:#fff; }
+  /* szybki panel zmiany trasy (planowanie i jazda) */
+  #route-panel {
+    position:absolute; left:10px; right:10px; bottom:26px; z-index:1003;
+    display:none; background:rgba(27,30,22,.98); border:2px solid #e8a33d;
+    border-radius:10px; padding:12px; max-height:70%; overflow-y:auto;
+  }
+  #route-panel .rp-title { display:flex; align-items:center; gap:6px;
+    color:#e8a33d; font-size:16px; font-weight:bold; margin-bottom:8px; }
+  #route-panel .rp-title .sp { flex:1; }
+  #route-panel .rp-hide { width:34px; height:34px; border-radius:50%;
+    padding:0; flex:none; line-height:1; }
+  #route-panel .mode-btns, #route-panel .avoid-btns {
+    display:flex; gap:6px; flex-wrap:wrap; }
+  #route-panel .avoid-btns button { flex:1 1 30%; min-width:0;
+    padding:10px 4px; font-size:13px; white-space:normal;
+    overflow-wrap:break-word; line-height:1.2; }
+  #route-panel .rp-row { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+  #route-panel .rp-row button { flex:1 1 40%; min-width:0; padding:11px 6px; }
+  #route-panel .via-row { display:flex; align-items:center; gap:6px;
+    margin-top:6px; background:rgba(27,30,22,.95);
+    border:2px solid #3d3a2c; border-radius:8px; padding:8px 10px; font-size:14px; }
+  #route-panel .via-row .nm { flex:1; min-width:0; overflow-wrap:break-word; }
+  /* potwierdzenie punktu "przez" po dotknieciu mapy */
+  #tap-confirm {
+    position:absolute; left:10px; right:10px; bottom:26px; z-index:1004;
+    display:none; background:rgba(27,30,22,.98); border:2px solid #38bdf8;
+    border-radius:10px; padding:12px; font-size:15px; line-height:1.4;
+  }
+  #tap-confirm .row { display:flex; gap:8px; margin-top:10px; }
+  #tap-confirm .row button { flex:1 1 0; min-width:0; padding:11px 6px; }
+  #tap-yes { background:#38bdf8; border-color:#38bdf8; color:#11130e; }
+  .via-pin {
+    width:24px; height:24px; background:#38bdf8; border:2px solid #fff;
+    transform:rotate(45deg); border-radius:5px; cursor:pointer;
+    box-shadow:0 0 0 4px rgba(56,189,248,.35);
+  }
+  #nav-btns #stop { grid-column:1 / -1; min-height:48px; }
+  @media (orientation: landscape) and (min-width: 600px) {
+    #route-panel, #tap-confirm { left:auto; width:min(44%, 480px);
+      bottom:10px; max-height:84%; }
+  }
+  .stop-pin {
+    width:26px; height:26px; border-radius:50%; background:#e8a33d; color:#11130e;
+    border:2px solid #fff; font-weight:bold; font-size:14px; text-align:center; line-height:23px;
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="panel">
+  <div id="title"><span data-ic="scooter"></span>Nawigacja motorowerowa <small>50 ccm · maks. 45 km/h · bez autostrad i ekspresówek</small></div>
+  <div id="search-row">
+    <input id="q" type="search" placeholder="Dokąd jedziesz? np. Żywiec" autocomplete="off">
+    <button id="go">Cel</button>
+    <button id="go-stop">+ Przystanek</button>
+  </div>
+  <div class="chips">
+    <button id="tap-mode"><span data-ic="tap"></span>Dotknięcie mapy: cel</button>
+    <button id="voice-btn"><span data-ic="speaker"></span>Głos</button>
+    <button id="places-btn"><span data-ic="star"></span>Ulubione i ostatnie</button>
+    <button id="routes-btn"><span data-ic="save"></span>Zapisane trasy</button>
+    <button id="tracks-btn"><span data-ic="route"></span>Przejechane trasy</button>
+    <button id="fs-btn"><span data-ic="fullscreen"></span><span class="lbl">Pełny ekran</span></button>
+  </div>
+  <div id="mode-row">
+    <span class="mode-lbl">Trasa:</span>
+    <button data-mode="calm"><span data-ic="shield"></span>Spokojna</button>
+    <button data-mode="normal"><span data-ic="route"></span>Normalna</button>
+    <button data-mode="short"><span data-ic="corner"></span>Najkrótsza</button>
+  </div>
+  <div id="junction-row">
+    <button id="junction-btn"><span data-ic="corner"></span>Omijaj ronda i skrzyżowania</button>
+  </div>
+  <div id="results"></div>
+  <div id="places"></div>
+  <div id="routes-list"></div>
+  <div id="tracks-list"></div>
+  <div id="stops"></div>
+  <div class="chips" id="poi-chips" style="display:none">
+    <span style="align-self:center;color:#a8a794;font-size:13px;font-weight:bold">Przystanek po drodze:</span>
+    <button data-poi="fuel"><span data-ic="fuel"></span>Stacja paliw</button>
+    <button data-poi="food"><span data-ic="food"></span>Jedzenie</button>
+    <button data-poi="shop"><span data-ic="cart"></span>Sklep</button>
+    <button data-poi="rest"><span data-ic="parking"></span>Parking / odpoczynek</button>
+  </div>
+  <div id="poi"></div>
+  <div id="hint">Wpisz cel albo przystanek i wybierz z listy — możesz też dotknąć mapy. Tryb Spokojna omija ruchliwe ulice i centra dużych miast, a włączone „Omijaj ronda i skrzyżowania” wybiera drogi z mniejszą liczbą skrętów, rond i skrzyżowań, gdzie to możliwe. Punkt „przez” dodasz dotknięciem mapy (tryb dotknięcia: przez), a w jazdy dotknięciem mapy w dowolnym miejscu. Trasa zawsze omija autostrady i drogi ekspresowe.</div>
+</div>
+
+<div id="maneuver">
+  <button id="man-hide" title="Schowaj baner manewru"><span data-ic="chev-up"></span></button>
+  <div class="dist" id="man-dist">—</div>
+  <div class="instr" id="man-instr">—</div>
+  <div class="next" id="man-next"></div>
+  <div id="radar-warn"></div>
+</div>
+
+<button id="man-mini" title="Pokaż baner manewru">
+  <span class="arr" id="man-mini-arr"></span>
+  <span id="man-mini-dist">—</span>
+</button>
+
+<div id="summary"></div>
+<div id="route-panel"></div>
+<div id="tap-confirm">
+  <div id="tap-confirm-text">Dodać punkt „przez” w tym miejscu? Trasa przeliczy się od razu.</div>
+  <div class="row">
+    <button id="tap-yes"><span data-ic="check"></span>Dodaj „przez”</button>
+    <button id="tap-no"><span data-ic="close"></span>Anuluj</button>
+  </div>
+</div>
+<div id="msg"></div>
+<button id="orient" title="Kierunek jazdy w górę"><span id="orient-dial"><span id="orient-n">N</span><span data-ic="compass"></span></span></button>
+<button id="locate" title="Moja pozycja"><span data-ic="target"></span></button>
+<div id="music-wrap">
+  <div id="music-panel">
+    <div id="music-title"><span data-ic="music"></span>Metrolist<span class="sp"></span><button id="music-hide" title="Schowaj odtwarzacz"><span data-ic="chev-down"></span></button></div>
+    <div id="music-controls">
+      <div id="music-btns">
+        <button id="music-prev" title="Poprzedni utwór"><span data-ic="prev"></span><span class="lbl">Wstecz</span></button>
+        <button id="music-play" title="Odtwarzaj"><span id="music-play-ic" data-ic="play"></span><span class="lbl" id="music-play-lbl">Play</span></button>
+        <button id="music-next" title="Następny utwór"><span data-ic="next"></span><span class="lbl">Dalej</span></button>
+        <button id="music-voldown" title="Głośność ciszej"><span data-ic="speaker"></span><span class="lbl">Głośn. −</span></button>
+        <button id="music-volup" title="Głośność głośniej"><span data-ic="speaker"></span><span class="lbl">Głośn. +</span></button>
+      </div>
+      <button id="music-open"><span data-ic="external"></span>Otwórz Metrolist</button>
+    </div>
+    <div id="music-missing">
+      Nie znaleziono aplikacji Metrolist na tym telefonie.
+      <span class="dim">Zainstaluj ją z oficjalnej strony wydań, a potem wróć tutaj — odtwarzacz zacznie działać.</span>
+      <button id="music-get"><span data-ic="external"></span>Strona wydań Metrolist</button>
+    </div>
+  </div>
+  <button id="music-mini" title="Odtwarzacz Metrolist"><span data-ic="music"></span></button>
+</div>
+
+
+<div id="bottom">
+  <button id="bottom-hide" title="Schowaj panel"><span data-ic="chev-down"></span></button>
+  <div class="row">
+    <div id="speed-wrap">
+      <div id="speed">0 <small>km/h</small></div>
+      <span class="limit-sign" id="limit-sign" title="Dozwolona prędkość">45</span>
+    </div>
+    <div id="compass"><span class="arr" id="comp-arr"></span><span id="comp-dir">—</span></div>
+    <div id="eta"></div>
+  </div>
+  <div id="fuel"></div>
+  <div class="chips" style="margin-top:6px">
+    <button id="fuel-refuel"><span data-ic="fuel"></span>Pełny bak</button>
+    <button id="fuel-add"><span data-ic="fuel"></span>+1 l</button>
+  </div>
+  <div id="nav-btns">
+    <button id="detour"><span data-ic="detour"></span><span class="lbl">Objazd</span></button>
+    <button id="overview"><span data-ic="map"></span><span class="lbl">Cała trasa</span></button>
+    <button id="pause"><span data-ic="pause"></span><span class="lbl">Pauza</span></button>
+    <button id="change-route"><span data-ic="detour"></span><span class="lbl">Zmień trasę</span></button>
+    <button id="save-route-nav"><span data-ic="save"></span><span class="lbl">Zapisz</span></button>
+    <button id="fs-btn-nav"><span data-ic="fullscreen"></span><span class="lbl">Pełny ekran</span></button>
+    <button id="stop"><span data-ic="close"></span><span class="lbl">Zakończ</span></button>
+  </div>
+  <div class="chips" style="margin-top:6px">
+    <button id="track-toggle"><span data-ic="route"></span>Ślad: włączony</button>
+    <button id="track-clear"><span data-ic="broom"></span>Wyczyść ślad</button>
+  </div>
+</div>
+
+<button id="bottom-mini" title="Pokaż panel nawigacji">
+  <span class="chev"><span data-ic="chev-up"></span></span>
+  <span id="mini-speed">0 <small>km/h</small></span>
+  <span class="limit-sign" id="mini-limit-sign" title="Dozwolona prędkość">45</span>
+  <span id="mini-dist"></span>
+  <span id="mini-fuel" title="Zasięg na pozostałym paliwie"></span>
+</button>
+
+<script src="maplibre-gl.js"></script>
+<script src="radary.js"></script>
+<script src="tactical-icons.js"></script>
+<script>
+(function () {
+  "use strict";
+  var MAX_KMH = 45;
+
+  // ---- ustawienia (z aplikacji, przez mostek) ----
+  var SET = { voice: true, radarWarn: true, avoidTolls: true,
+              avoidFerries: false, avoidUnpaved: false,
+              fuelPer100: 2.5, tankLiters: 5, speedWarnKmh: 45, fullscreenAuto: false,
+              metrolistPlayer: true };
+  function loadSettings() {
+    try {
+      if (window.PanelNet && PanelNet.getSettings) {
+        var o = JSON.parse(PanelNet.getSettings());
+        if (o && o.nav) for (var k in SET) if (o.nav[k] != null) SET[k] = o.nav[k];
+      }
+    } catch (e) { }
+    updateVoiceBtn();
+    if (typeof applyMusicSetting === "function") applyMusicSetting();
+  }
+  window.__applySettings = function () {
+    loadSettings();
+    clampFuelStart();
+    if (route && !navigating) planRoute();
+    if (navigating) updateFuel(lastRemM);
+  };
+
+  // ---- paliwo: poziom na starcie, zuzycie z dystansu GPS ----
+  var fuelStartL = null;      // ile litrow w baku na starcie jazdy
+  try {
+    var fsRaw = localStorage.getItem("nav_fuel_start_l");
+    if (fsRaw != null) fuelStartL = parseFloat(fsRaw);
+  } catch (e) { }
+  var fuelDistM = 0;          // przejechany dystans tej jazdy (GPS)
+  var fuelBaseL = 0;          // litry w baku przy dystansie fuelBaseDistM
+  var fuelBaseDistM = 0;
+  var lastFuelPos = null;
+  var lastRemM = 0;
+  var fuelWarned = false;
+  function clampFuelStart() {
+    if (fuelStartL == null || isNaN(fuelStartL)) fuelStartL = SET.tankLiters;
+    fuelStartL = Math.max(0, Math.min(SET.tankLiters, fuelStartL));
+  }
+  function setFuelStart(v) {
+    fuelStartL = Math.max(0, Math.min(SET.tankLiters, v));
+    try { localStorage.setItem("nav_fuel_start_l", String(fuelStartL)); } catch (e) { }
+  }
+  function fmtL(v) {
+    return (Math.round(v * 100) / 100).toFixed(2).replace(".", ",") + " l";
+  }
+  function fmtNum(v) { return String(v).replace(".", ","); }
+  function fuelState() {
+    var usedL = fuelDistM / 1000 * SET.fuelPer100 / 100;
+    var baseUsedL = fuelBaseDistM / 1000 * SET.fuelPer100 / 100;
+    var remainL = Math.max(0, fuelBaseL - (usedL - baseUsedL));
+    var rangeM = SET.fuelPer100 > 0 ? remainL / SET.fuelPer100 * 100 * 1000 : 0;
+    return { usedL: usedL, remainL: remainL, rangeM: rangeM };
+  }
+  function accumulateFuel() {
+    if (!myPos) return;
+    if (lastFuelPos) {
+      var d = haversineM(lastFuelPos.lat, lastFuelPos.lon, myPos.lat, myPos.lon);
+      if (d > 2000) { lastFuelPos = { lat: myPos.lat, lon: myPos.lon }; return; }
+      if (d < 10) return;  // drgania GPS na postoju nie naliczaja paliwa
+      fuelDistM += d;
+    }
+    lastFuelPos = { lat: myPos.lat, lon: myPos.lon };
+  }
+  function updateFuel(remM) {
+    if (remM != null) lastRemM = remM;
+    var st = fuelState();
+    var enough = st.rangeM >= lastRemM;
+    var needL = lastRemM / 1000 * SET.fuelPer100 / 100;
+    var el = document.getElementById("fuel");
+    if (el) {
+      var pct = SET.tankLiters > 0
+        ? Math.max(0, Math.min(100, st.remainL / SET.tankLiters * 100)) : 0;
+      el.className = enough ? "" : "warn";
+      el.innerHTML = tic("fuel") + " Spalanie <b>" + fmtNum(SET.fuelPer100) + " l/100 km</b>"
+        + " · zużyte <b>" + fmtL(st.usedL) + "</b>"
+        + " · w baku ok. <b>" + fmtL(st.remainL) + "</b> z "
+        + fmtNum(SET.tankLiters) + " l<br>"
+        + "Zasięg: <b>" + fmtDist(st.rangeM) + "</b> · do celu potrzeba ok. "
+        + fmtL(needL) + " — "
+        + (enough ? "<span class='ok'>" + tic("check") + " wystarczy</span>"
+                  : "<span class='bad'>" + tic("alert") + " nie wystarczy, brakuje ok. "
+                    + fmtL(Math.max(0, needL - st.remainL))
+                    + " — zaplanuj stację paliw po drodze</span>")
+        + "<div id='fuel-bar-wrap'><div id='fuel-bar' class='"
+        + (pct <= 15 ? "crit" : pct <= 30 ? "low" : "")
+        + "' style='width:" + pct.toFixed(0) + "%'></div></div>";
+    }
+    var mf = document.getElementById("mini-fuel");
+    if (mf) {
+      mf.innerHTML = tic("fuel") + " " + fmtDist(st.rangeM);
+      mf.classList.toggle("bad", !enough);
+    }
+    if (!enough && navigating && !fuelWarned && lastRemM > 500) {
+      fuelWarned = true;
+      speak("Uwaga, paliwa może nie wystarczyć do celu. Zaplanuj tankowanie.");
+    }
+    if (enough) fuelWarned = false;
+  }
+
+  // ---- mostek sieciowy aplikacji (bez CORS), awaryjnie fetch ----
+  var cbSeq = 0, cbs = {};
+  window.__netCb = function (id, ok, body, status) {
+    var cb = cbs[id]; delete cbs[id];
+    if (cb) cb(body || null, status || 0);
+  };
+  function getJSON(url, done) {
+    if (window.PanelNet && PanelNet.fetch) {
+      var id = ++cbSeq;
+      cbs[id] = function (body, status) {
+        if (!body || status !== 200) return done(null, status);
+        try { done(JSON.parse(body), status); } catch (e) { done(null, status); }
+      };
+      PanelNet.fetch(url, id);
+    } else {
+      fetch(url).then(function (r) {
+        if (!r.ok) return done(null, r.status);
+        return r.json().then(function (d) { done(d, r.status); });
+      }).catch(function () { done(null, 0); });
+    }
+  }
+  function postJSON(url, obj, done) {
+    if (window.PanelNet && PanelNet.fetchPost) {
+      var id = ++cbSeq;
+      cbs[id] = function (body, status) {
+        if (!body) return done(null, status);
+        try { done(JSON.parse(body), status); } catch (e) { done(null, status); }
+      };
+      PanelNet.fetchPost(url, JSON.stringify(obj), id);
+    } else {
+      fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+                   body: JSON.stringify(obj) })
+        .then(function (r) {
+          return r.json().then(function (d) { done(d, r.status); },
+                               function () { done(null, r.status); });
+        }).catch(function () { done(null, 0); });
+    }
+  }
+
+  // ---- głos ----
+  function speak(text) {
+    if (!SET.voice) return;
+    if (window.PanelNet && PanelNet.speak) { PanelNet.speak(text); return; }
+    try {
+      var u = new SpeechSynthesisUtterance(text);
+      u.lang = "pl-PL";
+      speechSynthesis.cancel();
+      speechSynthesis.speak(u);
+    } catch (e) { }
+  }
+  function updateVoiceBtn() {
+    var b = document.getElementById("voice-btn");
+    b.innerHTML = SET.voice ? tic("speaker") + "Głos: włączony" : tic("speaker-off") + "Głos: wyłączony";
+    b.classList.toggle("on", !!SET.voice);
+  }
+  document.getElementById("voice-btn").addEventListener("click", function () {
+    SET.voice = !SET.voice;
+    updateVoiceBtn();
+    if (SET.voice) speak("Komunikaty głosowe włączone");
+    else if (window.PanelNet && PanelNet.stopSpeak) PanelNet.stopSpeak();
+  });
+
+
+  // ---- pełny ekran (przycisk Pełny ekran; natywnie chowa paski aplikacji i systemu) ----
+  var fsOn = false;
+  function updateFsBtns() {
+    ["fs-btn", "fs-btn-nav"].forEach(function (id) {
+      var b = document.getElementById(id);
+      if (!b) return;
+      b.innerHTML = fsOn ? tic("fullscreen-exit") + '<span class="lbl">Wyjdź</span>' : tic("fullscreen") + '<span class="lbl">Pełny ekran</span>';
+      b.classList.toggle("on", fsOn);
+    });
+  }
+  function setFullscreen(on) {
+    fsOn = !!on;
+    updateFsBtns();
+    if (window.PanelNet && PanelNet.setNavFullscreen) {
+      PanelNet.setNavFullscreen(fsOn);
+    } else if (fsOn && document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(function () { });
+    } else if (!fsOn && document.fullscreenElement) {
+      document.exitFullscreen().catch(function () { });
+    }
+    setTimeout(function () { if (window.__mapRef) window.__mapRef.resize(); }, 350);
+  }
+  // aplikacja informuje o wyjsciu z pelnego ekranu przyciskiem Wstecz
+  window.__setFullscreenState = function (on) {
+    fsOn = !!on;
+    updateFsBtns();
+    setTimeout(function () { if (window.__mapRef) window.__mapRef.resize(); }, 350);
+  };
+  document.getElementById("fs-btn").addEventListener("click", function () {
+    setFullscreen(!fsOn);
+  });
+  document.getElementById("fs-btn-nav").addEventListener("click", function () {
+    setFullscreen(!fsOn);
+  });
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>\"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '\"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function shortName(n) { return String(n || "").split(",")[0]; }
+  function fmtDist(m) {
+    if (m < 950) return (Math.round(m / 10) * 10) + " m";
+    return (m / 1000).toFixed(1).replace(".", ",") + " km";
+  }
+  function fmtTime(sec) {
+    var min = Math.round(sec / 60);
+    if (min < 60) return min + " min";
+    return Math.floor(min / 60) + " h " + ("0" + (min % 60)).slice(-2) + " min";
+  }
+  function fmtClock(ts) {
+    var d = new Date(ts);
+    return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
+  }
+  function haversineM(la1, lo1, la2, lo2) {
+    var r = 6371000, dLa = (la2 - la1) * Math.PI / 180, dLo = (lo2 - lo1) * Math.PI / 180;
+    var a = Math.sin(dLa / 2) * Math.sin(dLa / 2)
+      + Math.cos(la1 * Math.PI / 180) * Math.cos(la2 * Math.PI / 180)
+      * Math.sin(dLo / 2) * Math.sin(dLo / 2);
+    return 2 * r * Math.asin(Math.sqrt(a));
+  }
+
+  // ---- ulubione i ostatnie cele ----
+  var places = { fav: [], recent: [], routes: [], tracks: [] };
+  function loadPlaces() {
+    try {
+      var raw = (window.PanelNet && PanelNet.getPlaces)
+        ? PanelNet.getPlaces() : localStorage.getItem("nav_places");
+      if (raw) { var o = JSON.parse(raw); if (o.fav) places = o; }
+      if (!places.routes) places.routes = [];
+      if (!places.tracks) places.tracks = [];
+    } catch (e) { }
+  }
+  function savePlaces() {
+    var raw = JSON.stringify(places);
+    try {
+      if (window.PanelNet && PanelNet.savePlaces) PanelNet.savePlaces(raw);
+      else localStorage.setItem("nav_places", raw);
+    } catch (e) { }
+  }
+  function addRecent(p) {
+    places.recent = places.recent.filter(function (x) {
+      return Math.abs(x.lat - p.lat) > 0.001 || Math.abs(x.lon - p.lon) > 0.001;
+    });
+    places.recent.unshift(p);
+    places.recent = places.recent.slice(0, 10);
+    savePlaces();
+  }
+
+  // ---- mapa i stan ----
+  var map = new maplibregl.Map({
+    container: "map", center: [19.40, 52.10], zoom: 6,
+    attributionControl: { compact: false },
+    style: { version: 8,
+      sources: { osm: { type: "raster",
+        tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+        tileSize: 256, maxzoom: 19,
+        attribution: "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a>" } },
+      layers: [{ id: "osm", type: "raster", source: "osm" }] }
+  });
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+  window.__mapRef = map;
+  window.__onRotate = function () { setTimeout(function () { map.resize(); }, 250); };
+  window.addEventListener("resize", function () { map.resize(); });
+  window.addEventListener("orientationchange", window.__onRotate);
+
+  var meEl = document.createElement("div"); meEl.className = "me-dot";
+  meEl.innerHTML = "<span class='me-arrow'></span>";
+  var meMarker = null, destMarker = null, stopMarkers = [];
+  var myPos = null;
+  var dest = null;          // {lat, lon, name}
+  var stops = [];           // [{lat, lon, name}]
+  var routes = [];          // alternatywy, [0] glowna
+  var route = null;         // wybrana
+  var routeSelIdx = 0;
+  var navigating = false, paused = false;
+  var lastReroute = 0, followMe = true, tapMode = "dest"; // dest|stop|via
+  // obracanie mapy: heading-up (kierunek jazdy w gore) domyslnie wlaczony,
+  // north-up po kliknieciu kompasu; reczne obrocenie palcami wstrzymuje
+  // auto-obracanie do klikniecia kompasu albo celownika
+  var headingUp = true, rotateSuspended = false;
+  try { headingUp = localStorage.getItem("nav_heading_up") !== "0"; } catch (e) {}
+  var courseDeg = null;      // wygladzony kurs jazdy (stopnie, 0 = polnoc)
+  var courseAnchor = null;   // ostatnia pozycja do liczenia kursu z ruchu
+  var progIdx = 0, spokenMan = {}, arrivedLegs = {}, lastSpeedWarn = 0;
+  var routeRadars = [], warnedRadars = {};
+  var legTargets = []; // przystanki+cel dla biezacej trasy (po przeliczeniu: pozostale)
+  var legOffset = 0;   // ile celow odcinkow juz minieto (indeks w stops)
+
+  function normDeg(d) { return ((d % 360) + 360) % 360; }
+  function angDiff(a, b) { return ((a - b + 540) % 360) - 180; }
+  function bearingDeg(la1, lo1, la2, lo2) {
+    var f1 = la1 * Math.PI / 180, f2 = la2 * Math.PI / 180;
+    var dl = (lo2 - lo1) * Math.PI / 180;
+    var y = Math.sin(dl) * Math.cos(f2);
+    var x = Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl);
+    return normDeg(Math.atan2(y, x) * 180 / Math.PI);
+  }
+  function smoothCourse(deg, alpha) {
+    if (courseDeg == null) courseDeg = normDeg(deg);
+    else courseDeg = normDeg(courseDeg + angDiff(deg, courseDeg) * alpha);
+  }
+  // kurs jazdy: heading z GPS, gdy jest; inaczej kierunek z kolejnych
+  // pozycji (WebView czesto nie daje heading). Ponizej 5 km/h trzymamy
+  // ostatni kurs, zeby mapa nie krecala sie od szumu GPS na postoju.
+  function updateCourse() {
+    if (!myPos) return;
+    var spd = myPos.speedKmh || 0;
+    if (myPos.heading != null && spd >= 5) smoothCourse(myPos.heading, 0.4);
+    if (!courseAnchor) { courseAnchor = { lat: myPos.lat, lon: myPos.lon }; return; }
+    var d = haversineM(courseAnchor.lat, courseAnchor.lon, myPos.lat, myPos.lon);
+    if (d >= 10) {
+      if (spd >= 5 || myPos.heading == null)
+        smoothCourse(bearingDeg(courseAnchor.lat, courseAnchor.lon,
+                                myPos.lat, myPos.lon), 0.45);
+      courseAnchor = { lat: myPos.lat, lon: myPos.lon };
+    }
+  }
+  // kierunek trasy przed nami: zapas, gdy GPS nie daje kursu
+  // (np. tuz po starcie, na postoju) - mapa od razu ustawia sie
+  // kierunkiem jazdy, a nie polnoca
+  function routeBearingAhead() {
+    if (!route || !myPos || !route.pts.length) return null;
+    var idx = Math.min(progIdx, route.pts.length - 1);
+    var target = route.cum[idx] + 70;
+    while (idx < route.pts.length - 1 && route.cum[idx] < target) idx++;
+    var pt = route.pts[idx];
+    if (haversineM(myPos.lat, myPos.lon, pt[1], pt[0]) < 8) return null;
+    return bearingDeg(myPos.lat, myPos.lon, pt[1], pt[0]);
+  }
+  function desiredBearing() {
+    if (!headingUp) return 0;
+    if (rotateSuspended) return map.getBearing();
+    if (courseDeg != null) return courseDeg;
+    var rb = routeBearingAhead();
+    return rb != null ? rb : map.getBearing();
+  }
+  function paintOrient() {
+    var btn = document.getElementById("orient");
+    btn.classList.toggle("on", headingUp && !rotateSuspended);
+    btn.title = headingUp ? "Kierunek jazdy w górę — kliknij: północ w górę"
+                          : "Północ w górę — kliknij: kierunek jazdy w górę";
+    document.getElementById("orient-dial").style.transform =
+      "rotate(" + (-map.getBearing()) + "deg)";
+    var arr = meEl.querySelector(".me-arrow");
+    if (arr) {
+      var hd = courseDeg != null ? courseDeg
+             : (myPos && myPos.heading != null ? myPos.heading : map.getBearing());
+      arr.style.transform = "translate(-50%,-58%) rotate("
+        + angDiff(hd, map.getBearing()) + "deg)";
+    }
+  }
+  map.on("rotate", paintOrient);
+  // reczne obrocenie mapy palcami: wstrzymaj auto-obracanie
+  map.on("rotatestart", function (e) {
+    if (e && e.originalEvent) { rotateSuspended = true; paintOrient(); }
+  });
+  document.getElementById("orient").addEventListener("click", function () {
+    headingUp = !headingUp;
+    rotateSuspended = false;
+    followMe = true;
+    try { localStorage.setItem("nav_heading_up", headingUp ? "1" : "0"); }
+    catch (e) {}
+    paintOrient();
+    if (myPos) map.easeTo({ center: [myPos.lon, myPos.lat],
+      zoom: navigating ? Math.max(map.getZoom(), 15) : map.getZoom(),
+      bearing: desiredBearing(), duration: 600 });
+    showMsg(headingUp ? "Mapa obraca się kierunkiem jazdy."
+                      : "Północ zawsze w górę mapy.");
+  });
+
+  map.on("load", function () {
+    map.addSource("route", { type: "geojson",
+      data: { type: "Feature", geometry: { type: "LineString", coordinates: [] } } });
+    map.addLayer({ id: "route-casing", type: "line", source: "route",
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": "#11130e", "line-width": 11 } });
+    map.addLayer({ id: "route-line", type: "line", source: "route",
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": "#e8a33d", "line-width": 7 } });
+    map.addSource("track", { type: "geojson",
+      data: { type: "Feature", geometry: { type: "LineString", coordinates: [] } } });
+    map.addLayer({ id: "track-casing", type: "line", source: "track",
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": "#11130e", "line-width": 8 } });
+    map.addLayer({ id: "track-line", type: "line", source: "track",
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": "#22c55e", "line-width": 4.5 } });
+    map.addSource("track-preview", { type: "geojson",
+      data: { type: "Feature", geometry: { type: "LineString", coordinates: [] } } });
+    map.addLayer({ id: "track-preview-line", type: "line", source: "track-preview",
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": "#38bdf8", "line-width": 5,
+               "line-dasharray": [2, 1.2] } });
+    if (route) drawRoute();
+    drawTrack(); drawTrackPreview();
+  });
+  map.on("dragstart", function () { followMe = false; });
+  var pendingVia = null;
+  map.on("click", function (e) {
+    var p = { lat: e.lngLat.lat, lon: e.lngLat.lng,
+              name: "Punkt na mapie (" + e.lngLat.lat.toFixed(4) + ", "
+                    + e.lngLat.lng.toFixed(4) + ")" };
+    if (navigating) { askVia(p); return; }
+    if (tapMode === "via") askVia(p);
+    else if (tapMode === "stop") addStop(p);
+    else setDest(p);
+  });
+  function askVia(p) {
+    if (!dest) { showMsg("Najpierw wybierz cel, potem dodaj punkt „przez”."); return; }
+    pendingVia = p;
+    document.getElementById("tap-confirm-text").textContent =
+      "Dodać punkt „przez” w tym miejscu? Trasa przeliczy się od razu "
+      + "i poprowadzi przez ten punkt.";
+    document.getElementById("tap-confirm").style.display = "block";
+  }
+  document.getElementById("tap-no").addEventListener("click", function () {
+    pendingVia = null;
+    document.getElementById("tap-confirm").style.display = "none";
+  });
+  document.getElementById("tap-yes").addEventListener("click", function () {
+    document.getElementById("tap-confirm").style.display = "none";
+    if (pendingVia) addVia(pendingVia);
+    pendingVia = null;
+  });
+  // punkt "przez": wstawiany we wlasciwe miejsce kolejnosci trasy,
+  // trasa przelicza sie od razu (w jazdy: od biezacej pozycji)
+  function addVia(p) {
+    p.via = true;
+    p.name = "Przez punkt na mapie (" + p.lat.toFixed(4) + ", "
+      + p.lon.toFixed(4) + ")";
+    if (navigating && route) {
+      var leg = currentLeg();
+      var near = nearestOnRoute(p.lat, p.lon);
+      var at = near.alongM <= route.cum[route.legs[leg].endIdx] ? leg : leg + 1;
+      at = Math.min(at, legTargets.length - 1);
+      legTargets.splice(at, 0, p);
+      stops.splice(Math.min(legOffset + at, stops.length), 0, p);
+      renderStops();
+      rerouteRemaining();
+      return;
+    }
+    if (route && dest) {
+      var near2 = nearestOnRoute(p.lat, p.lon);
+      var at2 = stops.length;
+      for (var i = 0; i < route.legs.length - 1; i++) {
+        if (near2.alongM < route.cum[route.legs[i].endIdx]) { at2 = i; break; }
+      }
+      stops.splice(at2, 0, p);
+    } else {
+      stops.push(p);
+    }
+    renderStops();
+    if (dest && myPos) planRoute();
+    else showMsg("Dodano punkt „przez”. Teraz wybierz cel.");
+  }
+  function removeVia(p) {
+    var i = stops.indexOf(p);
+    if (i >= 0) stops.splice(i, 1);
+    var j = legTargets.indexOf(p);
+    if (j >= 0) legTargets.splice(j, 1);
+    renderStops();
+    if (routePanelOpen) renderRoutePanel();
+    if (navigating && dest) rerouteRemaining();
+    else if (dest && myPos) planRoute();
+    showMsg("Usunięto punkt „przez”.");
+  }
+  document.getElementById("tap-mode").addEventListener("click", function () {
+    tapMode = tapMode === "dest" ? "stop" : tapMode === "stop" ? "via" : "dest";
+    this.innerHTML = tic("tap") + "Dotknięcie mapy: "
+      + (tapMode === "dest" ? "cel" : tapMode === "stop" ? "przystanek" : "przez");
+    this.classList.toggle("on", tapMode !== "dest");
+  });
+
+  // ---- pozycja ----
+  function onPos(p) {
+    var c = p.coords;
+    myPos = { lat: c.latitude, lon: c.longitude,
+              speedKmh: (c.speed != null && c.speed >= 0) ? c.speed * 3.6 : 0,
+              heading: (c.heading != null && !isNaN(c.heading)) ? c.heading : null };
+    if (!meMarker) {
+      meMarker = new maplibregl.Marker({ element: meEl,
+          rotationAlignment: "viewport", pitchAlignment: "viewport" })
+        .setLngLat([myPos.lon, myPos.lat]).addTo(map);
+      if (!dest) map.flyTo({ center: [myPos.lon, myPos.lat], zoom: 13 });
+      if (dest && !route) planRoute();
+    } else meMarker.setLngLat([myPos.lon, myPos.lat]);
+    updateCourse();
+    paintOrient();
+    if (navigating && !paused) { recordTrackPoint(); accumulateFuel(); updateNav(); }
+    else if (navigating && paused) lastFuelPos = { lat: myPos.lat, lon: myPos.lon };
+  }
+  if (navigator.geolocation) {
+    navigator.geolocation.watchPosition(onPos, function () {
+      showMsg("Brak pozycji GPS — włącz lokalizację i zezwól programowi na dostęp do niej.");
+    }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+  }
+  document.getElementById("locate").addEventListener("click", function () {
+    followMe = true;
+    rotateSuspended = false;
+    paintOrient();
+    if (myPos) map.easeTo({ center: [myPos.lon, myPos.lat],
+      zoom: Math.max(map.getZoom(), navigating ? 16 : 14),
+      bearing: desiredBearing(), duration: 600 });
+  });
+
+  // ---- wyszukiwanie (Nominatim) ----
+  var qEl = document.getElementById("q");
+  var resultsEl = document.getElementById("results");
+  function search(asStop) {
+    var q = qEl.value.trim();
+    if (!q) { showMsg(asStop ? "Wpisz nazwę przystanku." : "Wpisz nazwę celu."); return; }
+    resultsEl.innerHTML = "<div id='hint'>Szukam…</div>";
+    getJSON("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6"
+      + "&accept-language=pl&countrycodes=pl&q=" + encodeURIComponent(q), function (data) {
+      if (!data || !data.length) {
+        resultsEl.innerHTML = "<div id='hint'>Nic nie znaleziono. Spróbuj innej nazwy.</div>";
+        return;
+      }
+      resultsEl.innerHTML = "";
+      data.forEach(function (r) {
+        var b = document.createElement("button");
+        b.className = "result";
+        b.innerHTML = "<b>" + esc(shortName(r.display_name)) + "</b><br>" + esc(r.display_name);
+        b.addEventListener("click", function () {
+          resultsEl.innerHTML = "";
+          var p = { lat: parseFloat(r.lat), lon: parseFloat(r.lon), name: r.display_name };
+          if (asStop) addStop(p); else setDest(p);
+        });
+        resultsEl.appendChild(b);
+      });
+    });
+  }
+  document.getElementById("go").addEventListener("click", function () { search(false); });
+  document.getElementById("go-stop").addEventListener("click", function () { search(true); });
+  qEl.addEventListener("keydown", function (e) { if (e.key === "Enter") search(false); });
+  qEl.addEventListener("focus", function () {
+    var panel = document.getElementById("panel");
+    setTimeout(function () { panel.scrollTop = 0; }, 60);
+  });
+
+  // ---- ulubione / ostatnie ----
+  var placesEl = document.getElementById("places");
+  document.getElementById("places-btn").addEventListener("click", function () {
+    if (placesEl.innerHTML) { placesEl.innerHTML = ""; return; }
+    renderPlaces();
+  });
+  function renderPlaces() {
+    var html = "";
+    function list(title, arr, kind) {
+      if (!arr.length) return;
+      html += "<div class='sect'>" + title + "</div>";
+      arr.forEach(function (p, i) {
+        html += "<div class='stop-row'><span class='nm'>"
+          + (kind === "fav" ? tic("star") : tic("clock")) + esc(shortName(p.name)) + "</span>"
+          + "<button data-place='" + kind + ":" + i + "'>Jedź</button>"
+          + "<button data-place-stop='" + kind + ":" + i + "'>+ Przystanek</button>"
+          + "<button data-place-del='" + kind + ":" + i + "' title='Usuń'>" + tic("close") + "</button></div>";
+      });
+    }
+    list("Ulubione", places.fav, "fav");
+    list("Ostatnie cele", places.recent, "recent");
+    placesEl.innerHTML = html || "<div id='hint'>Brak ulubionych i ostatnich celów. "
+      + "Cel zapiszesz gwiazdką przy podsumowaniu trasy.</div>";
+    placesEl.querySelectorAll("[data-place]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var a = b.getAttribute("data-place").split(":");
+        placesEl.innerHTML = "";
+        setDest(places[a[0]][+a[1]]);
+      });
+    });
+    placesEl.querySelectorAll("[data-place-stop]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var a = b.getAttribute("data-place-stop").split(":");
+        addStop(places[a[0]][+a[1]]);
+      });
+    });
+    placesEl.querySelectorAll("[data-place-del]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var a = b.getAttribute("data-place-del").split(":");
+        places[a[0]].splice(+a[1], 1);
+        savePlaces(); renderPlaces();
+      });
+    });
+  }
+
+  // ---- przystanki i cel ----
+  var stopsEl = document.getElementById("stops");
+  function setDest(p) {
+    dest = p;
+    renderStops();
+    if (!myPos) { showMsg("Czekam na pozycję GPS… jak się pojawi, wyznaczę trasę."); return; }
+    planRoute();
+  }
+  function addStop(p, atIndex) {
+    if (atIndex == null || atIndex > stops.length) stops.push(p);
+    else stops.splice(atIndex, 0, p);
+    renderStops();
+    if (dest && myPos) planRoute();
+    else showMsg("Dodano przystanek: " + shortName(p.name)
+      + (dest ? "" : ". Teraz wybierz cel."));
+  }
+  function renderStops() {
+    stopMarkers.forEach(function (m) { m.remove(); });
+    stopMarkers = [];
+    stops.forEach(function (s, i) {
+      var el = document.createElement("div");
+      if (s.via) {
+        el.className = "via-pin";
+        el.title = "Punkt „przez” — kliknij, żeby usunąć";
+        (function (pt) {
+          el.addEventListener("click", function (ev) {
+            ev.stopPropagation();
+            removeVia(pt);
+          });
+        })(s);
+      } else {
+        el.className = "stop-pin"; el.textContent = i + 1;
+      }
+      stopMarkers.push(new maplibregl.Marker({ element: el })
+        .setLngLat([s.lon, s.lat]).addTo(map));
+    });
+    if (destMarker) destMarker.remove();
+    destMarker = dest ? new maplibregl.Marker({ color: "#ef4444" })
+      .setLngLat([dest.lon, dest.lat]).addTo(map) : null;
+
+    if (!stops.length && !dest) { stopsEl.innerHTML = ""; return; }
+    var html = "<div class='stop-row'><span class='nm'>" + tic("home") + "Start: Twoja pozycja</span></div>";
+    stops.forEach(function (s, i) {
+      html += "<div class='stop-row'><span class='nm'>"
+        + (s.via ? tic("corner") + "Przez: " : tic("pin") + (i + 1) + ". ")
+        + esc(shortName(s.name)) + "</span>"
+        + "<button data-up='" + i + "' title='Wyżej'>" + tic("arrow-up") + "</button>"
+        + "<button data-down='" + i + "' title='Niżej'>" + tic("arrow-down") + "</button>"
+        + "<button data-del='" + i + "' title='Usuń przystanek'>" + tic("close") + "</button></div>";
+    });
+    if (dest) {
+      html += "<div class='stop-row dest'><span class='nm'>" + tic("flag") + "Cel: "
+        + esc(shortName(dest.name)) + "</span>"
+        + "<button id='dest-fav' title='Zapisz w ulubionych'>" + tic("star") + "</button>"
+        + "<button id='dest-del' title='Usuń cel'>" + tic("close") + "</button></div>";
+    }
+    stopsEl.innerHTML = html;
+    stopsEl.querySelectorAll("[data-up]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var i = +b.getAttribute("data-up");
+        if (i > 0) { var t = stops[i - 1]; stops[i - 1] = stops[i]; stops[i] = t;
+                     renderStops(); if (dest && myPos) planRoute(); }
+      });
+    });
+    stopsEl.querySelectorAll("[data-down]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var i = +b.getAttribute("data-down");
+        if (i < stops.length - 1) { var t = stops[i + 1]; stops[i + 1] = stops[i];
+                     stops[i] = t; renderStops(); if (dest && myPos) planRoute(); }
+      });
+    });
+    stopsEl.querySelectorAll("[data-del]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        stops.splice(+b.getAttribute("data-del"), 1);
+        renderStops(); if (dest && myPos) planRoute();
+      });
+    });
+    var dd = document.getElementById("dest-del");
+    if (dd) dd.addEventListener("click", clearRoute);
+    var df = document.getElementById("dest-fav");
+    if (df) df.addEventListener("click", function () {
+      if (!places.fav.some(function (x) {
+            return Math.abs(x.lat - dest.lat) < 0.001
+                && Math.abs(x.lon - dest.lon) < 0.001; })) {
+        places.fav.unshift(dest); savePlaces();
+      }
+      showMsg("Zapisano w ulubionych: " + shortName(dest.name));
+    });
+    document.getElementById("poi-chips").style.display = route ? "flex" : "none";
+  }
+
+  // ---- tryb trasy: Spokojna / Normalna / Najkrotsza ----
+  // Spokojna: use_primary=0 (router unika drog glownych: krajowych,
+  // wojewodzkich i glownych ulic) + exclude_polygons na centra duzych
+  // miast przy trasie. Publiczna Valhalla przyjmuje poligony o laczny
+  // obwodzie maks. 10 km (error 167), wiec jedno miasto dostaje kolo
+  // r=1,5 km, dwa miasta po r=0,75 km. Zweryfikowane na zywym API
+  // 30.12.2026: Michalowice -> Myslenice przez Krakow normalna
+  // 44,3 km/85 min, 1,0 km od centrum; spokojna z poligonem centrum
+  // Krakowa 47,2 km/94 min, 2,7 km od centrum. Samo use_primary=0
+  // zmienia trase slabo (profil motor_scooter i tak unika glownych),
+  // dlatego poligony robia glowna robote przy duzych miastach.
+  var routeMode = "calm";
+  try {
+    var rm = localStorage.getItem("nav_route_mode");
+    if (rm === "calm" || rm === "normal" || rm === "short") routeMode = rm;
+  } catch (e) { }
+  var MODE_LABEL = { calm: "Spokojna", normal: "Normalna", short: "Najkrótsza" };
+  function paintModeBtns() {
+    document.querySelectorAll("#mode-row [data-mode]").forEach(function (b) {
+      b.classList.toggle("on", b.getAttribute("data-mode") === routeMode);
+    });
+  }
+  function setRouteMode(mode, silent) {
+    if (!MODE_LABEL[mode]) return;
+    routeMode = mode;
+    try { localStorage.setItem("nav_route_mode", mode); } catch (e) { }
+    paintModeBtns();
+    if (routePanelOpen) renderRoutePanel();
+    if (silent) return;
+    if (navigating && dest) {
+      showMsg("Tryb trasy: " + MODE_LABEL[mode] + " — przeliczam…");
+      rerouteRemaining();
+    } else if (dest && myPos) {
+      planRoute();
+    } else {
+      showMsg("Tryb trasy: " + MODE_LABEL[mode]
+        + (mode === "calm" ? " — omija ruchliwe ulice i centra dużych miast." : "."));
+    }
+  }
+  document.querySelectorAll("#mode-row [data-mode]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      setRouteMode(b.getAttribute("data-mode"));
+    });
+  });
+  paintModeBtns();
+
+  // ---- omijanie rond i skrzyzowan ----
+  // Valhalla nie ma opcji specyficznej dla rond; najblizszy prawdziwy
+  // mechanizm to maneuver_penalty (kara w sekundach za przejscie miedzy
+  // drogami, domyslnie 5 s). Test na zywym API 30.12.2026, tryb Spokojna:
+  // Bielsko-Biala -> Czechowice-Dziedzice bez kary 10,7 km/26 min,
+  // 19 manewrow, 4 ronda; z kara 60 s: 12,0 km/24 min, 14 manewrow,
+  // 2 ronda. BB -> Wapienica: ronda 6 -> 4. BB -> Krakow: manewry
+  // 59 -> 50, skrety 39 -> 28 (rond 8 -> 9, kara nie celuje w ronda
+  // wprost). Kara 120+ s dawala gorsze trasy, wiec zostaje 60 s.
+  // W trybie Najkrotsza router ignoruje kary (shortest), wiec tam
+  // przelacznik nie dziala.
+  var avoidJunctions = true;
+  try {
+    if (localStorage.getItem("nav_avoid_junctions") === "0")
+      avoidJunctions = false;
+  } catch (e) { }
+  function paintJunctionBtn() {
+    var b = document.getElementById("junction-btn");
+    if (!b) return;
+    b.classList.toggle("on", avoidJunctions);
+    b.innerHTML = tic(avoidJunctions ? "check" : "circle")
+      + "Omijaj ronda i skrzyżowania";
+  }
+  function setAvoidJunctions(on, silent) {
+    avoidJunctions = !!on;
+    try {
+      localStorage.setItem("nav_avoid_junctions", avoidJunctions ? "1" : "0");
+    } catch (e) { }
+    paintJunctionBtn();
+    if (routePanelOpen) renderRoutePanel();
+    if (silent) return;
+    if (navigating && dest) {
+      showMsg((avoidJunctions ? "Omijam" : "Nie omijam")
+        + " ronda i skrzyżowania — przeliczam…");
+      rerouteRemaining();
+    } else if (dest && myPos) {
+      planRoute();
+    } else {
+      showMsg(avoidJunctions
+        ? "Omijanie rond i skrzyżowań włączone."
+        : "Omijanie rond i skrzyżowań wyłączone.");
+    }
+  }
+  document.getElementById("junction-btn").addEventListener("click", function () {
+    setAvoidJunctions(!avoidJunctions);
+  });
+  paintJunctionBtn();
+
+  // duze miasta Polski (pow. ok. 50 tys. mieszkancow): [nazwa, lat, lon]
+  var BIG_CITIES = [
+    ["Warszawa",52.230,21.011],["Kraków",50.064,19.945],["Łódź",51.759,19.456],
+    ["Wrocław",51.108,17.039],["Poznań",52.406,16.925],["Gdańsk",54.352,18.646],
+    ["Szczecin",53.428,14.553],["Bydgoszcz",53.123,18.008],["Lublin",51.246,22.568],
+    ["Białystok",53.132,23.168],["Katowice",50.264,19.023],["Gdynia",54.519,18.530],
+    ["Częstochowa",50.812,19.120],["Radom",51.402,21.147],["Toruń",53.013,18.598],
+    ["Sosnowiec",50.286,19.104],["Kielce",50.866,20.629],["Gliwice",50.294,18.671],
+    ["Zabrze",50.324,18.786],["Olsztyn",53.778,20.494],["Bielsko-Biała",49.822,19.046],
+    ["Rzeszów",50.041,21.999],["Bytom",50.348,18.915],["Zielona Góra",51.935,15.506],
+    ["Rybnik",50.102,18.546],["Ruda Śląska",50.255,18.855],["Tychy",50.137,18.978],
+    ["Dąbrowa Górnicza",50.322,19.188],["Płock",52.546,19.707],["Elbląg",54.152,19.408],
+    ["Opole",50.675,17.921],["Gorzów Wielkopolski",52.736,15.228],
+    ["Wałbrzych",50.771,16.284],["Włocławek",52.648,19.068],["Tarnów",50.012,20.989],
+    ["Chorzów",50.297,18.954],["Kalisz",51.763,18.091],["Koszalin",54.194,16.172],
+    ["Legnica",51.207,16.155],["Grudziądz",53.484,18.754],["Słupsk",54.464,17.029],
+    ["Jaworzno",50.205,19.275],["Nowy Sącz",49.621,20.697],["Jastrzębie-Zdrój",49.946,18.598],
+    ["Siedlce",52.168,22.290],["Mysłowice",50.241,19.137],["Piła",53.151,16.738],
+    ["Piotrków Trybunalski",51.405,19.703],["Inowrocław",52.798,18.261],
+    ["Lubin",51.401,16.204],["Ostrów Wielkopolski",51.655,17.807],
+    ["Suwałki",54.111,22.931],["Gniezno",52.535,17.583],["Stargard",53.337,15.051],
+    ["Głogów",51.664,16.076],["Siemianowice Śląskie",50.326,19.029],
+    ["Pabianice",51.665,19.355],["Leszno",51.841,16.575],["Żory",50.045,18.701],
+    ["Łomża",53.178,22.059],["Zamość",50.723,23.251],["Tomaszów Mazowiecki",51.531,20.008],
+    ["Przemyśl",49.784,22.768],["Stalowa Wola",50.582,22.053],["Kędzierzyn-Koźle",50.349,18.226],
+    ["Ełk",53.828,22.365],["Tarnowskie Góry",50.444,18.858],
+    ["Chełm",51.143,23.471],["Mielec",50.287,21.424],["Tczew",54.092,18.777],
+    ["Świdnica",50.844,16.488],["Będzin",50.322,19.138],["Zgierz",51.856,19.406],
+    ["Piekary Śląskie",50.378,18.945],["Racibórz",50.092,18.219],["Legionowo",52.405,20.938],
+    ["Świętochłowice",50.296,18.917],["Wejherowo",54.606,18.235]
+  ];
+  // odleglosc punktu od odcinka (przybliżenie plaskie, km)
+  function distToSegmentKm(lat, lon, a, b) {
+    var kx = 111.32 * Math.cos(lat * Math.PI / 180), ky = 110.57;
+    var px = lon * kx, py = lat * ky;
+    var ax = a.lon * kx, ay = a.lat * ky, bx = b.lon * kx, by = b.lat * ky;
+    var dx = bx - ax, dy = by - ay;
+    var t = (dx * dx + dy * dy) ? ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy) : 0;
+    t = Math.max(0, Math.min(1, t));
+    var ex = ax + t * dx - px, ey = ay + t * dy - py;
+    return Math.sqrt(ex * ex + ey * ey);
+  }
+  function circlePoly(lat, lon, rKm) {
+    var pts = [], n = 16;
+    for (var i = 0; i <= n; i++) {
+      var a = 2 * Math.PI * i / n;
+      pts.push([lon + rKm / (111.32 * Math.cos(lat * Math.PI / 180)) * Math.cos(a),
+                lat + rKm / 110.57 * Math.sin(a)]);
+    }
+    return pts;
+  }
+  // poligony centrów duzych miast przy korytarzu trasy (tryb Spokojna);
+  // miasto z celem/przystankiem/startem w srodku nie jest wykluczane
+  function cityExcludePolygons(points) {
+    var cand = [];
+    BIG_CITIES.forEach(function (c) {
+      var nearPoint = points.some(function (pt) {
+        return haversineM(pt.lat, pt.lon, c[1], c[2]) < 4000;
+      });
+      if (nearPoint) return;
+      var d = Infinity;
+      for (var i = 0; i < points.length - 1; i++)
+        d = Math.min(d, distToSegmentKm(c[1], c[2], points[i], points[i + 1]));
+      if (d < 4) cand.push({ name: c[0], lat: c[1], lon: c[2], d: d });
+    });
+    cand.sort(function (a, b) { return a.d - b.d; });
+    cand = cand.slice(0, 2);
+    if (!cand.length) return [];
+    var r = cand.length === 1 ? 1.5 : 0.75;
+    return cand.map(function (c) { return circlePoly(c.lat, c.lon, r); });
+  }
+
+  // ---- trasa: Valhalla motor_scooter przez przystanki ----
+  function decodePolyline6(str) {
+    var pts = [], index = 0, lat = 0, lon = 0;
+    while (index < str.length) {
+      var shift = 0, result = 0, b;
+      do { b = str.charCodeAt(index++) - 63; result |= (b & 0x1f) << shift; shift += 5; }
+      while (b >= 0x20);
+      lat += (result & 1) ? ~(result >> 1) : (result >> 1);
+      shift = 0; result = 0;
+      do { b = str.charCodeAt(index++) - 63; result |= (b & 0x1f) << shift; shift += 5; }
+      while (b >= 0x20);
+      lon += (result & 1) ? ~(result >> 1) : (result >> 1);
+      pts.push([lon / 1e6, lat / 1e6]);
+    }
+    return pts;
+  }
+  function parseTrip(trip) {
+    if (!trip || trip.status !== 0) return null;
+    var pts = [], maneuvers = [], legs = [];
+    trip.legs.forEach(function (leg, li) {
+      var base = pts.length;
+      var shape = decodePolyline6(leg.shape || "");
+      for (var i = (li === 0 ? 0 : 1); i < shape.length; i++) pts.push(shape[i]);
+      legs.push({ km: leg.summary.length, sec: leg.summary.time,
+                  endIdx: pts.length - 1 });
+      (leg.maneuvers || []).forEach(function (m) {
+        maneuvers.push({ type: m.type, instruction: m.instruction || "", leg: li,
+          beginIdx: base + (m.begin_shape_index || 0) - (li === 0 ? 0 : 1) });
+      });
+    });
+    if (pts.length < 2) return null;
+    var cum = [0];
+    for (var i = 1; i < pts.length; i++)
+      cum.push(cum[i - 1] + haversineM(pts[i - 1][1], pts[i - 1][0], pts[i][1], pts[i][0]));
+    return { pts: pts, cum: cum, maneuvers: maneuvers, legs: legs,
+             totalKm: trip.summary.length, totalSec: trip.summary.time,
+             hasHighway: !!trip.summary.has_highway };
+  }
+  // limit 200 km profilu motor_scooter (error 154) -> zapasowo "auto"
+  // bez autostrad, top_speed=45 (jak w v4.1)
+  // excludePolys: tablica poligonow albo undefined = policz sam
+  // (tryb Spokojna: centra duzych miast); [] = bez wykluczen
+  function fetchRoutes(points, excludePolys, done) {
+    var cityPolys = (excludePolys === undefined && routeMode === "calm")
+      ? cityExcludePolygons(points) : null;
+    var polys = excludePolys === undefined ? (cityPolys || []) : excludePolys;
+    tryBoth(points, polys, function (rs, err) {
+      if (rs) return done(rs, null);
+      if (err.code === 154 || err.code === 442) {
+        // poligony miast mogly zablokowac jedyna droge: sprobuj bez nich
+        if (cityPolys && cityPolys.length)
+          return fetchRoutes(points, [], done);
+        return done(null, err.code === 442
+          ? "Nie znaleziono trasy bez autostrad i ekspresówek do tego celu. "
+            + "Sprawdź punkty albo wybierz bliższą miejscowość."
+          : "Router tras nie odpowiada — spróbuj za chwilę.");
+      }
+      setTimeout(function () {
+        tryBoth(points, polys, function (rs2, err2) {
+          if (rs2) return done(rs2, null);
+          if ((err2.code === 154 || err2.code === 442)
+              && cityPolys && cityPolys.length)
+            return fetchRoutes(points, [], done);
+          done(null, err2.code === 442
+            ? "Nie znaleziono trasy bez autostrad i ekspresówek do tego celu."
+            : "Router tras nie odpowiada — spróbuj za chwilę. "
+              + "Jeśli to się powtarza, sprawdź połączenie z internetem.");
+        });
+      }, 1500);
+    });
+  }
+  function tryBoth(points, polys, done) {
+    attempt(points, "motor_scooter", polys, function (rs, err) {
+      if (rs) return done(rs, null);
+      if (err.code === 154 || err.code === 442) {
+        return attempt(points, "auto", polys, function (rs2, err2) {
+          if (rs2) return done(rs2, null);
+          done(null, err2.code === 442 ? err2 : err);
+        });
+      }
+      done(null, err);
+    });
+  }
+  function attempt(points, costing, excludePolys, done) {
+    var opts = { use_highways: 0, use_tolls: SET.avoidTolls ? 0 : 1,
+                 use_ferry: SET.avoidFerries ? 0 : 1,
+                 exclude_unpaved: !!SET.avoidUnpaved };
+    if (routeMode === "calm") opts.use_primary = 0;
+    if (routeMode === "short") opts.shortest = true;
+    else if (avoidJunctions) opts.maneuver_penalty = 60;
+    if (costing === "auto") opts.top_speed = 45;
+    var costingOptions = {}; costingOptions[costing] = opts;
+    var body = {
+      locations: points.map(function (pt) { return { lat: pt.lat, lon: pt.lon }; }),
+      costing: costing, costing_options: costingOptions,
+      units: "kilometers", language: "pl-PL", alternates: 2
+    };
+    if (excludePolys && excludePolys.length) body.exclude_polygons = excludePolys;
+    postJSON("https://valhalla1.openstreetmap.de/route", body, function (data, status) {
+      if (!data || !data.trip) {
+        return done(null, { status: status || 0,
+                            code: data && data.error_code ? data.error_code : 0 });
+      }
+      var main = parseTrip(data.trip);
+      if (!main) return done(null, { status: status || 0, code: 0 });
+      var rs = [main];
+      (data.alternates || []).forEach(function (a) {
+        var r = parseTrip(a.trip);
+        if (r) rs.push(r);
+      });
+      done(rs, null);
+    });
+  }
+  function mopedSec(r) {
+    return Math.max(r.totalSec, (r.totalKm * 1000) / (MAX_KMH / 3.6));
+  }
+  function legMopedSec(leg) {
+    return Math.max(leg.sec, (leg.km * 1000) / (MAX_KMH / 3.6));
+  }
+
+  var summaryEl = document.getElementById("summary");
+  var msgEl = document.getElementById("msg");
+  var msgTimer = null;
+  function showMsg(text) {
+    msgEl.textContent = text;
+    msgEl.style.display = "block";
+    clearTimeout(msgTimer);
+    msgTimer = setTimeout(function () { msgEl.style.display = "none"; }, 6000);
+  }
+
+  function planRoute(excludePolys, keepNav) {
+    if (!myPos || !dest) return;
+    var points = [myPos].concat(stops).concat([dest]);
+    legTargets = stops.concat([dest]);
+    legOffset = 0;
+    if (!keepNav) {
+      summaryEl.style.display = "block";
+      summaryEl.innerHTML = "Wyznaczam trasę motorowerową (bez autostrad i ekspresówek)…";
+    }
+    fetchRoutes(points, excludePolys, function (rs, errMsg) {
+      if (!rs) {
+        if (!keepNav) summaryEl.style.display = "none";
+        showMsg(errMsg || "Nie udało się wyznaczyć trasy — spróbuj ponownie.");
+        return;
+      }
+      routes = rs;
+      selectRoute(0, keepNav);
+      if (keepNav) showMsg("Przeliczono trasę.");
+    });
+  }
+  function selectRoute(i, keepNav) {
+    route = routes[i]; routeSelIdx = i;
+    if (navigating) fetchSpeedLimits(route);
+    progIdx = 0; spokenMan = {}; arrivedLegs = {}; warnedRadars = {};
+    computeRouteRadars();
+    drawRoute();
+    document.getElementById("poi-chips").style.display = "flex";
+    if (!keepNav) {
+      var bounds = new maplibregl.LngLatBounds();
+      route.pts.forEach(function (p) { bounds.extend(p); });
+      map.fitBounds(bounds, { padding: 60, bearing: 0 });
+      renderSummary(i);
+    }
+    if (routePanelOpen) renderRoutePanel();
+  }
+  function renderSummary(selIdx) {
+    var r = route, sec = mopedSec(r);
+    var liters = r.totalKm * SET.fuelPer100 / 100;
+    clampFuelStart();
+    var refuels = liters > fuelStartL
+      ? Math.ceil((liters - fuelStartL) / SET.tankLiters) : 0;
+    var startRangeKm = SET.fuelPer100 > 0 ? fuelStartL / SET.fuelPer100 * 100 : 0;
+    var html = "<b class='big'>" + tic("scooter") + esc(shortName(dest.name)) + "</b>"
+      + (stops.length ? " <small>przez " + stops.length + " przystank"
+          + (stops.length === 1 ? "" : "i") + "</small>" : "") + "<br>"
+      + "Tryb: <b>" + MODE_LABEL[routeMode] + "</b>"
+      + (routeMode === "calm" ? " (omija ruchliwe ulice i centra dużych miast)" : "")
+      + (avoidJunctions && routeMode !== "short"
+          ? "<br>Omijanie rond i skrzyżowań: <b>włączone</b>" : "")
+      + "<br>Dystans: <b>" + fmtDist(r.totalKm * 1000) + "</b> · czas motorowerem: <b>"
+      + fmtTime(sec) + "</b> · przyjazd ok. <b>"
+      + fmtClock(Date.now() + sec * 1000) + "</b><br>"
+      + tic("fuel") + " Paliwo na trasę: ok. <b>" + liters.toFixed(1).replace(".", ",") + " l</b>"
+      + " (spalanie " + fmtNum(SET.fuelPer100) + " l/100 km, bak "
+      + fmtNum(SET.tankLiters) + " l)<br>"
+      + "W baku na starcie: <b>" + fmtL(fuelStartL) + "</b> · zasięg ok. <b>"
+      + fmtDist(startRangeKm * 1000) + "</b> — "
+      + (refuels ? "<span style='color:#ef4444;font-weight:bold'>" + tic("alert") + " nie wystarczy, "
+          + "tankowań po drodze: " + refuels + "</span>. "
+          + "Dodaj przystanek Stacja paliw powyżej."
+                 : "<span style='color:#4ade80;font-weight:bold'>" + tic("check") + " wystarczy</span>")
+      + "<div class='fuel-level'><span>Paliwo na starcie:</span>"
+      + "<input id='fuel-start' type='text' inputmode='decimal' step='0.1' min='0'"
+      + " max='" + SET.tankLiters + "' value='"
+      + String(Math.round(fuelStartL * 10) / 10).replace(".", ",") + "'> l"
+      + "<button data-fuel-frac='1'>Pełny</button>"
+      + "<button data-fuel-frac='0.75'>3/4</button>"
+      + "<button data-fuel-frac='0.5'>1/2</button>"
+      + "<button data-fuel-frac='0.25'>1/4</button></div>"
+      + "<br>" + (r.hasHighway
+          ? "<span style='color:#fbbf24'>Uwaga: router nie znalazł trasy całkiem "
+            + "bez dróg szybkiego ruchu.</span>"
+          : "Bez autostrad i dróg ekspresowych.");
+    if (r.legs.length > 1) {
+      html += "<div class='sect'>Odcinki</div>";
+      var names = legTargets;
+      r.legs.forEach(function (leg, i) {
+        html += tic("arrow-right") + " " + (i + 1) + ". " + esc(shortName(names[i].name)) + ": <b>"
+          + fmtDist(leg.km * 1000) + "</b>, " + fmtTime(legMopedSec(leg)) + "<br>";
+      });
+    }
+    if (routes.length > 1) {
+      html += "<div class='sect'>Warianty trasy</div>";
+      routes.forEach(function (alt, i) {
+        html += "<button class='alt-btn" + (i === selIdx ? " on" : "")
+          + "' data-alt='" + i + "'>" + (i === selIdx ? tic("check") + " " : "")
+          + (i === 0 ? "Najszybsza" : "Alternatywa " + i) + ": <b>"
+          + fmtDist(alt.totalKm * 1000) + "</b>, " + fmtTime(mopedSec(alt)) + "</button>";
+      });
+    }
+    html += "<div class='row'><button id='start'>" + tic("play") + "Start nawigacji</button>"
+      + "<button id='change-route-sum'>" + tic("detour") + "Zmień trasę</button>"
+      + "<button id='save-route'>" + tic("save") + "Zapisz trasę</button>"
+      + "<button id='cancel'>Anuluj</button></div>";
+    summaryEl.innerHTML = html;
+    summaryEl.style.display = "block";
+    summaryEl.querySelectorAll("[data-alt]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        selectRoute(+b.getAttribute("data-alt"), false);
+      });
+    });
+    summaryEl.querySelectorAll("[data-fuel-frac]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        setFuelStart(SET.tankLiters * parseFloat(b.getAttribute("data-fuel-frac")));
+        renderSummary(selIdx);
+      });
+    });
+    var fuelStartEl = document.getElementById("fuel-start");
+    if (fuelStartEl) fuelStartEl.addEventListener("change", function () {
+      var v = parseFloat(String(fuelStartEl.value).replace(",", "."));
+      if (!isNaN(v)) setFuelStart(v);
+      renderSummary(selIdx);
+    });
+    document.getElementById("start").addEventListener("click", startNav);
+    document.getElementById("change-route-sum")
+      .addEventListener("click", openRoutePanel);
+    document.getElementById("save-route").addEventListener("click", showSaveRouteForm);
+    document.getElementById("cancel").addEventListener("click", clearRoute);
+  }
+  function drawRoute() {
+    var src = map.getSource("route");
+    if (src) src.setData({ type: "Feature",
+      geometry: { type: "LineString", coordinates: route ? route.pts : [] } });
+  }
+  function clearRoute() {
+    route = null; routes = []; dest = null; stops = []; legTargets = [];
+    legOffset = 0;
+    closeRoutePanel();
+    document.getElementById("tap-confirm").style.display = "none";
+    drawRoute(); renderStops();
+    summaryEl.style.display = "none";
+    document.getElementById("poi-chips").style.display = "none";
+    document.getElementById("poi").innerHTML = "";
+    hideTrackPreview();
+  }
+
+
+  // ---- szybki panel zmiany trasy (planowanie i jazda) ----
+  var routePanelEl = document.getElementById("route-panel");
+  var routePanelOpen = false;
+  function openRoutePanel() {
+    if (!dest) { showMsg("Najpierw wybierz cel."); return; }
+    routePanelOpen = true;
+    renderRoutePanel();
+    routePanelEl.style.display = "block";
+  }
+  function closeRoutePanel() {
+    routePanelOpen = false;
+    routePanelEl.style.display = "none";
+  }
+  function renderRoutePanel() {
+    if (!routePanelOpen) return;
+    var html = "<div class='rp-title'>" + tic("detour") + "Zmień trasę"
+      + "<span class='sp'></span>"
+      + "<button class='rp-hide' id='rp-hide' title='Schowaj'>"
+      + tic("chev-down") + "</button></div>"
+      + "<div class='sect'>Tryb trasy</div><div class='mode-btns'>"
+      + "<button data-rp-mode='calm'" + (routeMode === "calm" ? " class='on'" : "")
+      + ">" + tic("shield") + "Spokojna</button>"
+      + "<button data-rp-mode='normal'" + (routeMode === "normal" ? " class='on'" : "")
+      + ">" + tic("route") + "Normalna</button>"
+      + "<button data-rp-mode='short'" + (routeMode === "short" ? " class='on'" : "")
+      + ">" + tic("corner") + "Najkrótsza</button></div>"
+      + "<div id='hint'>Spokojna omija ruchliwe ulice i centra dużych miast. "
+      + "Omijanie rond i skrzyżowań wybiera drogi z mniejszą liczbą "
+      + "skrętów i rond, gdzie to możliwe (w trybie Najkrótsza nie działa). "
+      + "Punkt „przez” dodasz dotknięciem mapy, usuniesz kliknięciem "
+      + "niebieskiego znacznika.</div>";
+    if (routes.length > 1) {
+      html += "<div class='sect'>Warianty trasy</div>";
+      routes.forEach(function (alt, i) {
+        html += "<button class='alt-btn" + (i === routeSelIdx ? " on" : "")
+          + "' data-rp-alt='" + i + "'>"
+          + (i === routeSelIdx ? tic("check") + " " : "")
+          + (i === 0 ? "Główna" : "Alternatywa " + i) + ": <b>"
+          + fmtDist(alt.totalKm * 1000) + "</b>, " + fmtTime(mopedSec(alt))
+          + "</button>";
+      });
+    } else if (route) {
+      html += "<div id='hint'>Brak alternatyw dla tej trasy — "
+        + "zmień tryb albo dodaj punkt „przez”.</div>";
+    }
+    var vias = stops.filter(function (x) { return x.via; });
+    if (vias.length) {
+      html += "<div class='sect'>Punkty „przez”</div>";
+      vias.forEach(function (v, i) {
+        html += "<div class='via-row'><span class='nm'>" + tic("corner")
+          + esc(shortName(v.name)) + "</span>"
+          + "<button data-rp-via-del='" + i + "' title='Usuń punkt'>"
+          + tic("close") + " Usuń</button></div>";
+      });
+    }
+    html += "<div class='sect'>Unikaj</div><div class='avoid-btns'>"
+      + "<button data-rp-avoid='tolls'" + (SET.avoidTolls ? " class='on'" : "")
+      + ">" + (SET.avoidTolls ? tic("check") : tic("circle")) + " Płatne</button>"
+      + "<button data-rp-avoid='ferries'" + (SET.avoidFerries ? " class='on'" : "")
+      + ">" + (SET.avoidFerries ? tic("check") : tic("circle")) + " Promy</button>"
+      + "<button data-rp-avoid='unpaved'" + (SET.avoidUnpaved ? " class='on'" : "")
+      + ">" + (SET.avoidUnpaved ? tic("check") : tic("circle")) + " Gruntowe</button>"
+      + "<button data-rp-avoid='junctions' style='flex:1 1 100%'"
+      + (avoidJunctions ? " class='on'" : "") + ">"
+      + (avoidJunctions ? tic("check") : tic("circle"))
+      + " Ronda i skrzyżowania</button>"
+      + "</div>"
+      + "<div class='rp-row'><button id='rp-recalc'>" + tic("refresh")
+      + "Przelicz</button>"
+      + "<button id='rp-close'>Zamknij</button></div>";
+    routePanelEl.innerHTML = html;
+    document.getElementById("rp-hide").addEventListener("click", closeRoutePanel);
+    document.getElementById("rp-close").addEventListener("click", closeRoutePanel);
+    routePanelEl.querySelectorAll("[data-rp-mode]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        setRouteMode(b.getAttribute("data-rp-mode"));
+      });
+    });
+    routePanelEl.querySelectorAll("[data-rp-alt]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        selectRoute(+b.getAttribute("data-rp-alt"), navigating);
+        if (navigating) updateNav();
+        renderRoutePanel();
+      });
+    });
+    routePanelEl.querySelectorAll("[data-rp-via-del]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        removeVia(vias[+b.getAttribute("data-rp-via-del")]);
+      });
+    });
+    routePanelEl.querySelectorAll("[data-rp-avoid]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var k = b.getAttribute("data-rp-avoid");
+        if (k === "tolls") SET.avoidTolls = !SET.avoidTolls;
+        if (k === "ferries") SET.avoidFerries = !SET.avoidFerries;
+        if (k === "unpaved") SET.avoidUnpaved = !SET.avoidUnpaved;
+        if (k === "junctions") { setAvoidJunctions(!avoidJunctions); return; }
+        renderRoutePanel();
+        if (navigating && dest) rerouteRemaining();
+        else if (dest && myPos) planRoute();
+      });
+    });
+    document.getElementById("rp-recalc").addEventListener("click", function () {
+      if (navigating && dest) rerouteRemaining();
+      else if (dest && myPos) planRoute();
+    });
+  }
+  document.getElementById("change-route").addEventListener("click", openRoutePanel);
+
+  // ---- zapisane trasy (cel + przystanki + ustawienia unikania) ----
+  var routesEl = document.getElementById("routes-list");
+  document.getElementById("routes-btn").addEventListener("click", function () {
+    if (routesEl.innerHTML) { routesEl.innerHTML = ""; return; }
+    renderRoutes();
+  });
+  document.getElementById("save-route-nav").addEventListener("click", showSaveRouteForm);
+  function fmtDate(ts) {
+    var d = new Date(ts);
+    function p2(n) { return (n < 10 ? "0" : "") + n; }
+    return p2(d.getDate()) + "." + p2(d.getMonth() + 1) + "." + d.getFullYear();
+  }
+  function copyPoint(p) {
+    var o = { lat: p.lat, lon: p.lon, name: p.name };
+    if (p.via) o.via = true;
+    return o;
+  }
+  function showSaveRouteForm() {
+    if (!dest || !route) { showMsg("Najpierw wyznacz trasę."); return; }
+    var defName = "Start → " + shortName(dest.name) + " · " + fmtDate(Date.now());
+    summaryEl.innerHTML = "<b class='big'>" + tic("save") + "Zapisz trasę</b><br>"
+      + esc(shortName(dest.name))
+      + (stops.length ? " przez " + stops.length + " przystank"
+          + (stops.length === 1 ? "" : "i") : "")
+      + " · " + fmtDist(route.totalKm * 1000) + " · " + fmtTime(mopedSec(route))
+      + "<div class='row'><input id='route-name' class='name-input' type='text'"
+      + " maxlength='80' value='" + esc(defName) + "'></div>"
+      + "<div class='row'><button id='route-save-ok'>" + tic("save") + "Zapisz</button>"
+      + "<button id='route-save-cancel'>Anuluj</button></div>";
+    summaryEl.style.display = "block";
+    var input = document.getElementById("route-name");
+    input.focus(); input.select();
+    function closeForm() {
+      if (navigating) summaryEl.style.display = "none";
+      else renderSummary(routeSelIdx);
+    }
+    document.getElementById("route-save-cancel").addEventListener("click", closeForm);
+    document.getElementById("route-save-ok").addEventListener("click", function () {
+      var name = input.value.trim() || defName;
+      places.routes.unshift({
+        name: name, dest: copyPoint(dest),
+        stops: stops.map(copyPoint),
+        avoid: { tolls: !!SET.avoidTolls, ferries: !!SET.avoidFerries,
+                 unpaved: !!SET.avoidUnpaved, junctions: !!avoidJunctions },
+        mode: routeMode,
+        km: route.totalKm, sec: Math.round(mopedSec(route)),
+        savedAt: Date.now()
+      });
+      var dropped = places.routes.length > 50;
+      places.routes = places.routes.slice(0, 50);
+      savePlaces();
+      closeForm();
+      if (routesEl.innerHTML) renderRoutes();
+      showMsg("Zapisano trasę: " + name
+        + (dropped ? " (limit 50 — najstarsza wypadła z listy)" : ""));
+    });
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") document.getElementById("route-save-ok").click();
+    });
+  }
+  function loadSavedRoute(r) {
+    if (r.mode) setRouteMode(r.mode, true);
+    if (r.avoid) {
+      SET.avoidTolls = !!r.avoid.tolls;
+      SET.avoidFerries = !!r.avoid.ferries;
+      SET.avoidUnpaved = !!r.avoid.unpaved;
+      if (r.avoid.junctions != null)
+        setAvoidJunctions(!!r.avoid.junctions, true);
+    }
+    stops = (r.stops || []).map(copyPoint);
+    dest = copyPoint(r.dest);
+    route = null; routes = [];
+    drawRoute(); renderStops();
+    routesEl.innerHTML = "";
+    if (!myPos) {
+      showMsg("Wczytano trasę: " + r.name
+        + ". Czekam na pozycję GPS — wyznaczę ją od Twojej pozycji.");
+      return;
+    }
+    showMsg("Wczytano trasę: " + r.name);
+    planRoute();
+  }
+  function renderRoutes() {
+    if (!places.routes.length) {
+      routesEl.innerHTML = "<div id='hint'>Brak zapisanych tras. Wyznacz trasę "
+        + "i zapisz ją przyciskiem Zapisz trasę przy podsumowaniu.</div>";
+      return;
+    }
+    var html = "<div class='sect'>Zapisane trasy</div>";
+    places.routes.forEach(function (r, i) {
+      html += "<div class='stop-row route-row'><span class='nm'>" + tic("save") + esc(r.name)
+        + "<span class='meta'>" + fmtDist((r.km || 0) * 1000) + " · "
+        + fmtTime(r.sec || 0)
+        + ((r.stops && r.stops.length) ? " · przystanki: " + r.stops.length : "")
+        + " · zapisana " + fmtDate(r.savedAt || Date.now()) + "</span></span>"
+        + "<button data-route-go='" + i + "'>Jedź</button>"
+        + "<button data-route-rename='" + i + "' title='Zmień nazwę'>" + tic("edit") + "</button>"
+        + "<button data-route-del='" + i + "' title='Usuń trasę'>" + tic("close") + "</button></div>";
+    });
+    routesEl.innerHTML = html;
+    routesEl.querySelectorAll("[data-route-go]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        loadSavedRoute(places.routes[+b.getAttribute("data-route-go")]);
+      });
+    });
+    routesEl.querySelectorAll("[data-route-del]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        if (!b.classList.contains("del-confirm")) {
+          b.classList.add("del-confirm"); b.textContent = "Usuń?";
+          setTimeout(function () {
+            b.classList.remove("del-confirm"); b.innerHTML = tic("close");
+          }, 3000);
+          return;
+        }
+        var gone = places.routes.splice(+b.getAttribute("data-route-del"), 1)[0];
+        savePlaces(); renderRoutes();
+        showMsg("Usunięto trasę: " + (gone ? gone.name : ""));
+      });
+    });
+    routesEl.querySelectorAll("[data-route-rename]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var i = +b.getAttribute("data-route-rename");
+        var row = b.parentNode;
+        row.innerHTML = "<input class='name-input' type='text' maxlength='80' value='"
+          + esc(places.routes[i].name) + "'>"
+          + "<button data-rename-ok>Zapisz</button>"
+          + "<button data-rename-cancel>Anuluj</button>";
+        var input = row.querySelector(".name-input");
+        input.focus(); input.select();
+        row.querySelector("[data-rename-ok]").addEventListener("click", function () {
+          var name = input.value.trim();
+          if (name) { places.routes[i].name = name; savePlaces(); }
+          renderRoutes();
+        });
+        row.querySelector("[data-rename-cancel]")
+          .addEventListener("click", renderRoutes);
+        input.addEventListener("keydown", function (e) {
+          if (e.key === "Enter") row.querySelector("[data-rename-ok]").click();
+        });
+      });
+    });
+  }
+
+
+  // ---- slad przejechanej trasy ----
+  var curTrack = null;        // wpis w places.tracks[0] podczas jazdy
+  var previewTrack = null;    // podgladany stary slad
+  var showTrack = true;
+  try { showTrack = localStorage.getItem("nav_track_show") !== "0"; } catch (e) { }
+  var trackToggleBtn = document.getElementById("track-toggle");
+  function applyTrackToggle() {
+    trackToggleBtn.innerHTML = tic("route", showTrack ? "" : "dim") + (showTrack ? "Ślad: włączony" : "Ślad: wyłączony");
+    trackToggleBtn.classList.toggle("on", showTrack);
+    drawTrack();
+  }
+  trackToggleBtn.addEventListener("click", function () {
+    showTrack = !showTrack;
+    try { localStorage.setItem("nav_track_show", showTrack ? "1" : "0"); } catch (e) { }
+    applyTrackToggle();
+    showMsg(showTrack ? "Ślad przejechanej trasy pokazywany na mapie."
+                      : "Ślad ukryty (nadal się zapisuje).");
+  });
+  document.getElementById("track-clear").addEventListener("click", function () {
+    if (!curTrack) { showMsg("Brak bieżącego śladu do wyczyszczenia."); return; }
+    curTrack.pts = myPos ? [[round5(myPos.lon), round5(myPos.lat)]] : [];
+    curTrack.distM = 0; curTrack.durSec = 0;
+    curTrack.startedAt = Date.now(); curTrack.lastAt = Date.now();
+    savePlaces(); drawTrack();
+    showMsg("Wyczyszczono bieżący ślad.");
+  });
+  function round5(n) { return Math.round(n * 1e5) / 1e5; }
+  function beginTrack() {
+    curTrack = { startedAt: Date.now(), lastAt: Date.now(), endedAt: 0,
+                 destName: dest ? shortName(dest.name) : "",
+                 pts: [], distM: 0, durSec: 0 };
+    places.tracks.unshift(curTrack);
+    places.tracks = places.tracks.slice(0, 30);
+    savePlaces();
+    if (myPos) recordTrackPoint(true);
+    drawTrack();
+  }
+  function finishTrack() {
+    if (!curTrack) return;
+    curTrack.endedAt = Date.now();
+    // krotkie/zerowe przejazdy nie zasmiecaja listy
+    if (curTrack.pts.length < 2 || curTrack.distM < 50) {
+      places.tracks = places.tracks.filter(function (t) { return t !== curTrack; });
+    }
+    curTrack = null;
+    savePlaces();
+    drawTrack();
+    if (tracksEl.innerHTML) renderTracks();
+  }
+  var lastTrackSave = 0;
+  function recordTrackPoint(force) {
+    if (!curTrack || !myPos) return;
+    var now = Date.now();
+    var pt = [round5(myPos.lon), round5(myPos.lat)];
+    var last = curTrack.pts[curTrack.pts.length - 1];
+    if (last) {
+      var d = haversineM(last[1], last[0], pt[1], pt[0]);
+      if (d > 2000) return;              // skok GPS, ignoruj
+      if (!force && d < 20) return;      // punkt co ok. 20 m
+      curTrack.distM += d;
+      curTrack.durSec += Math.min(60, (now - curTrack.lastAt) / 1000);
+    }
+    curTrack.pts.push(pt);
+    curTrack.lastAt = now;
+    if (curTrack.pts.length > 3000) {
+      // dluga trasa: przerzedz co drugi punkt, zeby nie zapchac pamieci
+      curTrack.pts = curTrack.pts.filter(function (_, i) { return i % 2 === 0; });
+    }
+    drawTrack();
+    if (now - lastTrackSave > 15000) { lastTrackSave = now; savePlaces(); }
+  }
+  function drawTrack() {
+    var src = map.getSource("track");
+    if (!src) return;
+    src.setData({ type: "Feature", geometry: { type: "LineString",
+      coordinates: (showTrack && curTrack) ? curTrack.pts : [] } });
+  }
+  function drawTrackPreview() {
+    var src = map.getSource("track-preview");
+    if (!src) return;
+    src.setData({ type: "Feature", geometry: { type: "LineString",
+      coordinates: previewTrack ? previewTrack.pts : [] } });
+  }
+  function hideTrackPreview() {
+    if (!previewTrack) return;
+    previewTrack = null;
+    drawTrackPreview();
+    if (tracksEl.innerHTML) renderTracks();
+  }
+  var tracksEl = document.getElementById("tracks-list");
+  document.getElementById("tracks-btn").addEventListener("click", function () {
+    if (tracksEl.innerHTML) { tracksEl.innerHTML = ""; hideTrackPreview(); return; }
+    renderTracks();
+  });
+  function renderTracks() {
+    if (!places.tracks.length) {
+      tracksEl.innerHTML = "<div id='hint'>Brak przejechanych tras. Ślad zapisze "
+        + "się sam podczas jazdy z nawigacją.</div>";
+      return;
+    }
+    var html = "<div class='sect'>Przejechane trasy</div>";
+    places.tracks.forEach(function (t, i) {
+      var live = (t === curTrack);
+      html += "<div class='stop-row route-row'><span class='nm'>" + tic("route")
+        + fmtDate(t.startedAt) + " " + fmtClock(t.startedAt)
+        + (t.destName ? " → " + esc(t.destName) : "")
+        + (live ? " (trwa)" : "")
+        + "<span class='meta'>" + fmtDist(t.distM || 0) + " · jazdy "
+        + fmtTime(t.durSec || 0) + "</span></span>"
+        + "<button data-track-show='" + i + "'>"
+        + (previewTrack === t ? "Ukryj" : "Pokaż") + "</button>"
+        + (live ? "" : "<button data-track-del='" + i
+            + "' title='Usuń wpis'>" + tic("close") + "</button>")
+        + "</div>";
+    });
+    tracksEl.innerHTML = html;
+    tracksEl.querySelectorAll("[data-track-show]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var t = places.tracks[+b.getAttribute("data-track-show")];
+        if (previewTrack === t) { hideTrackPreview(); return; }
+        previewTrack = t;
+        drawTrackPreview(); renderTracks();
+        if (t.pts.length > 1) {
+          var bounds = new maplibregl.LngLatBounds();
+          t.pts.forEach(function (pt) { bounds.extend(pt); });
+          map.fitBounds(bounds, { padding: 60 });
+        }
+      });
+    });
+    tracksEl.querySelectorAll("[data-track-del]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        if (!b.classList.contains("del-confirm")) {
+          b.classList.add("del-confirm"); b.textContent = "Usuń?";
+          setTimeout(function () {
+            b.classList.remove("del-confirm"); b.innerHTML = tic("close");
+          }, 3000);
+          return;
+        }
+        var gone = places.tracks.splice(+b.getAttribute("data-track-del"), 1)[0];
+        if (previewTrack === gone) { previewTrack = null; drawTrackPreview(); }
+        savePlaces(); renderTracks();
+        showMsg("Usunięto przejechaną trasę.");
+      });
+    });
+  }
+  applyTrackToggle();
+
+  // ---- POI po drodze (Overpass OSM) ----
+  var POI = {
+    fuel: { icon: "fuel", label: "Stacja paliw", q: '["amenity"="fuel"]' },
+    food: { icon: "food", label: "Jedzenie", q: '["amenity"~"restaurant|fast_food|cafe"]' },
+    shop: { icon: "cart", label: "Sklep", q: '["shop"~"supermarket|convenience"]' },
+    rest: { icon: "parking", label: "Parking / odpoczynek",
+            q: '["amenity"="parking"]' }
+  };
+  document.querySelectorAll("[data-poi]").forEach(function (b) {
+    b.addEventListener("click", function () { searchPoi(b.getAttribute("data-poi")); });
+  });
+  function searchPoi(kind) {
+    if (!route) return;
+    var poiEl = document.getElementById("poi");
+    poiEl.innerHTML = "<div id='hint'>Szukam: " + tic(POI[kind].icon) + POI[kind].label + " wzdłuż trasy…</div>";
+    // probki punktow trasy co ok. 8 km, maks. 12, promien 2,5 km
+    var samples = [], totalM = route.cum[route.cum.length - 1];
+    var step = Math.max(8000, totalM / 12);
+    for (var d = 0; d <= totalM; d += step) {
+      var idx = 0;
+      while (idx < route.cum.length - 1 && route.cum[idx] < d) idx++;
+      samples.push(route.pts[idx]);
+    }
+    var parts = "";
+    samples.forEach(function (p) {
+      var around = "(around:2500," + p[1].toFixed(5) + "," + p[0].toFixed(5) + ")";
+      parts += "node" + POI[kind].q + around + ";";
+      parts += "way" + POI[kind].q + around + ";";
+      if (kind === "rest")
+        parts += 'node["tourism"~"picnic_site|camp_site"]' + around + ";";
+    });
+    var query = "[out:json][timeout:25];(" + parts + ");out center 80;";
+    getJSON("https://overpass-api.de/api/interpreter?data="
+      + encodeURIComponent(query), function (data) {
+      if (!data || !data.elements) {
+        poiEl.innerHTML = "<div id='hint'>Nie udało się pobrać miejsc — spróbuj za chwilę.</div>";
+        return;
+      }
+      var seen = {}, found = [];
+      data.elements.forEach(function (e) {
+        var lat = e.lat != null ? e.lat : (e.center && e.center.lat);
+        var lon = e.lon != null ? e.lon : (e.center && e.center.lon);
+        if (lat == null) return;
+        var key = lat.toFixed(4) + "," + lon.toFixed(4);
+        if (seen[key]) return;
+        seen[key] = 1;
+        var near = nearestOnRoute(lat, lon);
+        if (near.offM > 3000) return;
+        var name = (e.tags && (e.tags.name || e.tags.brand || e.tags.operator))
+          || POI[kind].label;
+        found.push({ lat: lat, lon: lon, name: name,
+                     offM: near.offM, alongM: near.alongM });
+      });
+      found.sort(function (a, b2) { return a.alongM - b2.alongM; });
+      found = found.slice(0, 15);
+      if (!found.length) {
+        poiEl.innerHTML = "<div id='hint'>Nic nie znaleziono przy tej trasie.</div>";
+        return;
+      }
+      poiEl.innerHTML = "<div class='sect'>" + tic(POI[kind].icon) + POI[kind].label
+        + " po drodze — kliknij, żeby dodać przystanek</div>";
+      found.forEach(function (f) {
+        var btn = document.createElement("button");
+        btn.className = "result";
+        btn.innerHTML = "<b>" + esc(f.name) + "</b> · " + fmtDist(f.alongM)
+          + " od startu · " + fmtDist(f.offM) + " od trasy";
+        btn.addEventListener("click", function () {
+          // wstaw przystanek we wlasciwe miejsce kolejnosci trasy
+          var at = stops.length;
+          for (var i = 0; i < route.legs.length - 1; i++) {
+            if (f.alongM < route.cum[route.legs[i].endIdx]) { at = i; break; }
+          }
+          poiEl.innerHTML = "";
+          addStop({ lat: f.lat, lon: f.lon, name: f.name }, at);
+        });
+        poiEl.appendChild(btn);
+      });
+    });
+  }
+  function nearestOnRoute(lat, lon) {
+    var best = Infinity, bestIdx = 0;
+    for (var i = 0; i < route.pts.length; i++) {
+      var d = haversineM(lat, lon, route.pts[i][1], route.pts[i][0]);
+      if (d < best) { best = d; bestIdx = i; }
+    }
+    return { idx: bestIdx, offM: best, alongM: route.cum[bestIdx] };
+  }
+
+  // ---- dozwolona predkosc: limity odcinkow z Valhalli ----
+  // Sama trasa (/route) limitu nie zwraca, ale /trace_attributes daje
+  // edge.speed_limit z indeksami ksztaltu. Publiczny serwer przyjmuje
+  // maks. 200 km na zapytanie, wiec dluga trase dzielimy na kawalki.
+  var speedSegs = [], speedSegRoute = null;
+  function encodePolyline6(pts) {
+    var out = "", prevLat = 0, prevLon = 0;
+    function enc(v) {
+      v = v < 0 ? ~(v << 1) : (v << 1);
+      var s = "";
+      while (v >= 0x20) { s += String.fromCharCode((0x20 | (v & 0x1f)) + 63); v >>= 5; }
+      return s + String.fromCharCode(v + 63);
+    }
+    pts.forEach(function (p) {
+      var lat = Math.round(p[1] * 1e6), lon = Math.round(p[0] * 1e6);
+      out += enc(lat - prevLat) + enc(lon - prevLon);
+      prevLat = lat; prevLon = lon;
+    });
+    return out;
+  }
+  function fetchSpeedLimits(r) {
+    if (!r || speedSegRoute === r) return;
+    speedSegRoute = r;
+    speedSegs = [];
+    var start = 0;
+    while (start < r.pts.length - 1) {
+      var end = start + 1;
+      while (end < r.pts.length - 1 && r.cum[end] - r.cum[start] <= 120000) end++;
+      (function (sIdx, eIdx) {
+        postJSON("https://valhalla1.openstreetmap.de/trace_attributes", {
+          encoded_polyline: encodePolyline6(r.pts.slice(sIdx, eIdx + 1)),
+          costing: "auto", shape_match: "map_snap",
+          filters: { attributes: ["edge.speed_limit", "edge.begin_shape_index",
+                                  "edge.end_shape_index"],
+                     action: "include" }
+        }, function (data) {
+          if (speedSegRoute !== r || !data || !data.edges) return;
+          data.edges.forEach(function (e) {
+            if (e.speed_limit > 0) {
+              speedSegs.push({ from: sIdx + (e.begin_shape_index || 0),
+                               to: sIdx + (e.end_shape_index || 0),
+                               limit: e.speed_limit });
+            }
+          });
+          speedSegs.sort(function (a, b) { return a.from - b.from; });
+          if (navigating) updateNav();
+        });
+      })(start, end);
+      start = end;
+    }
+  }
+  // dozwolona: limit drogi, ale dla motoroweru nigdy wiecej niz 45;
+  // brak danych o limicie drogi = 45
+  function allowedKmh() {
+    for (var i = 0; i < speedSegs.length; i++) {
+      if (progIdx >= speedSegs[i].from && progIdx <= speedSegs[i].to)
+        return Math.min(speedSegs[i].limit, MAX_KMH);
+    }
+    return MAX_KMH;
+  }
+
+  // ---- fotoradary na trasie ----
+  function computeRouteRadars() {
+    routeRadars = [];
+    if (!route || !window.RADARY) return;
+    var totalM = route.cum[route.cum.length - 1];
+    // probki trasy co ok. 100 m — szybkie dopasowanie radarow
+    var sampled = [];
+    for (var i = 0; i < route.pts.length; i++) {
+      if (!sampled.length || route.cum[i] - sampled[sampled.length - 1].cum >= 100)
+        sampled.push({ p: route.pts[i], cum: route.cum[i] });
+    }
+    window.RADARY.forEach(function (r) {
+      var best = Infinity, along = 0;
+      for (var j = 0; j < sampled.length; j++) {
+        var d = haversineM(r[0], r[1], sampled[j].p[1], sampled[j].p[0]);
+        if (d < best) { best = d; along = sampled[j].cum; }
+      }
+      var near = { offM: best, alongM: along };
+      if (near.offM <= 150 && near.alongM > 100 && near.alongM < totalM - 50) {
+        routeRadars.push({ lat: r[0], lon: r[1], limit: r[2], type: r[3],
+                           alongM: near.alongM });
+      }
+    });
+    routeRadars.sort(function (a, b) { return a.alongM - b.alongM; });
+  }
+
+  // ---- nawigacja na zywo ----
+  var panelEl = document.getElementById("panel");
+  var manEl = document.getElementById("maneuver");
+  var bottomEl = document.getElementById("bottom");
+  var speedEl = document.getElementById("speed");
+  var etaEl = document.getElementById("eta");
+  var radarEl = document.getElementById("radar-warn");
+  var miniEl = document.getElementById("bottom-mini");
+  var miniSpeedEl = document.getElementById("mini-speed");
+  var miniDistEl = document.getElementById("mini-dist");
+
+  // zwijanie dolnego panelu do pigulki w rogu mapy (jak „i” na MAPA);
+  // stan pamieta sie w trakcie jazdy i miedzy jazdami
+  var bottomCollapsed = false;
+  try { bottomCollapsed = localStorage.getItem("nav_bottom_collapsed") === "1"; }
+  catch (e) {}
+  function applyBottom() {
+    bottomEl.style.display = (navigating && !bottomCollapsed) ? "block" : "none";
+    miniEl.style.display = (navigating && bottomCollapsed) ? "flex" : "none";
+    document.body.classList.toggle("nav-collapsed", navigating && bottomCollapsed);
+  }
+  function setBottomCollapsed(c) {
+    bottomCollapsed = c;
+    try { localStorage.setItem("nav_bottom_collapsed", c ? "1" : "0"); } catch (e) {}
+    applyBottom();
+  }
+  document.getElementById("bottom-hide").addEventListener("click", function () {
+    setBottomCollapsed(true);
+  });
+  miniEl.addEventListener("click", function () { setBottomCollapsed(false); });
+
+  // zwijanie banera manewru do pigulki w lewym gornym rogu mapy
+  var manMiniEl = document.getElementById("man-mini");
+  var manMiniArrEl = document.getElementById("man-mini-arr");
+  var manMiniDistEl = document.getElementById("man-mini-dist");
+  var manCollapsed = false;
+  try { manCollapsed = localStorage.getItem("nav_man_collapsed") === "1"; }
+  catch (e) {}
+  function applyMan() {
+    manEl.style.display = (navigating && !manCollapsed) ? "block" : "none";
+    manMiniEl.style.display = (navigating && manCollapsed) ? "flex" : "none";
+  }
+  function setManCollapsed(c) {
+    manCollapsed = c;
+    try { localStorage.setItem("nav_man_collapsed", c ? "1" : "0"); } catch (e) {}
+    applyMan();
+  }
+  document.getElementById("man-hide").addEventListener("click", function () {
+    setManCollapsed(true);
+  });
+  manMiniEl.addEventListener("click", function () { setManCollapsed(false); });
+  function manArrow(instr) {
+    var t = (instr || "").toLowerCase();
+    if (t.indexOf("celu") >= 0 || t.indexOf("cel:") >= 0) return "flag";
+    if (t.indexOf("zawróć") >= 0 || t.indexOf("zawroc") >= 0) return "uturn";
+    if (t.indexOf("rond") >= 0) return "roundabout";
+    if (t.indexOf("lewo") >= 0) return "arrow-left";
+    if (t.indexOf("prawo") >= 0) return "arrow-right";
+    return "arrow-up";
+  }
+
+  function startNav() {
+    if (!route || !dest) return;
+    navigating = true; paused = false; followMe = true; rotateSuspended = false;
+    progIdx = 0; spokenMan = {}; arrivedLegs = {}; warnedRadars = {};
+    addRecent(dest);
+    clampFuelStart();
+    fuelDistM = 0; fuelBaseDistM = 0; fuelBaseL = fuelStartL;
+    lastFuelPos = myPos ? { lat: myPos.lat, lon: myPos.lon } : null;
+    fuelWarned = false;
+    beginTrack();
+    panelEl.style.display = "none";
+    summaryEl.style.display = "none";
+    applyMan();
+    fetchSpeedLimits(route);
+    miniSpeedEl.innerHTML = "0 <small>km/h</small>";
+    miniEl.classList.remove("over");
+    miniDistEl.innerHTML = tic("flag") + " " + fmtDist(route.totalKm * 1000);
+    updateFuel(route.totalKm * 1000);
+    applyBottom();
+    if (window.PanelNet && PanelNet.setNavActive) PanelNet.setNavActive(true);
+    if (SET.fullscreenAuto && !fsOn) setFullscreen(true);
+    speak("Nawigacja rozpoczęta. Cel: " + shortName(dest.name)
+      + ". Dystans " + fmtDist(route.totalKm * 1000) + ".");
+    if (myPos) map.easeTo({ center: [myPos.lon, myPos.lat], zoom: 16,
+                             bearing: desiredBearing(), duration: 700 });
+    updateNav();
+  }
+  function stopNav() {
+    finishTrack();
+    navigating = false; paused = false;
+    panelEl.style.display = "block";
+    applyMan();
+    applyBottom();
+    if (window.PanelNet && PanelNet.setNavActive) PanelNet.setNavActive(false);
+    if (fsOn) setFullscreen(false);
+    if (window.PanelNet && PanelNet.stopSpeak) PanelNet.stopSpeak();
+    clearRoute();
+  }
+  document.getElementById("fuel-refuel").addEventListener("click", function () {
+    fuelBaseL = SET.tankLiters; fuelBaseDistM = fuelDistM; fuelWarned = false;
+    updateFuel(lastRemM);
+    showMsg("Zatankowano do pełna: " + fmtL(SET.tankLiters) + ".");
+  });
+  document.getElementById("fuel-add").addEventListener("click", function () {
+    var st = fuelState();
+    fuelBaseL = Math.min(SET.tankLiters, st.remainL + 1);
+    fuelBaseDistM = fuelDistM; fuelWarned = false;
+    updateFuel(lastRemM);
+    showMsg("Dolano 1 l — w baku ok. " + fmtL(fuelBaseL) + ".");
+  });
+  document.getElementById("stop").addEventListener("click", stopNav);
+  document.getElementById("pause").addEventListener("click", function () {
+    paused = !paused;
+    this.innerHTML = paused ? tic("play") + '<span class="lbl">Wznów</span>' : tic("pause") + '<span class="lbl">Pauza</span>';
+    if (paused) speak("Nawigacja wstrzymana");
+    else { speak("Nawigacja wznowiona"); updateNav(); }
+  });
+  document.getElementById("overview").addEventListener("click", function () {
+    if (!route) return;
+    followMe = false; rotateSuspended = true; paintOrient();
+    var bounds = new maplibregl.LngLatBounds();
+    route.pts.forEach(function (p) { bounds.extend(p); });
+    if (myPos) bounds.extend([myPos.lon, myPos.lat]);
+    map.fitBounds(bounds, { padding: 60 });
+  });
+  document.getElementById("detour").addEventListener("click", function () {
+    if (!route || !myPos) return;
+    // wyklucz kwadrat ok. 350 m wokol punktu 600 m przed pozycja
+    var targetM = route.cum[progIdx] + 600;
+    var idx = progIdx;
+    while (idx < route.cum.length - 1 && route.cum[idx] < targetM) idx++;
+    var c = route.pts[idx], dLat = 0.0016, dLon = 0.0024;
+    var poly = [[c[0] - dLon, c[1] - dLat], [c[0] + dLon, c[1] - dLat],
+                [c[0] + dLon, c[1] + dLat], [c[0] - dLon, c[1] + dLat],
+                [c[0] - dLon, c[1] - dLat]];
+    showMsg("Szukam objazdu…");
+    speak("Szukam objazdu");
+    remainingPoints(function (pts) {
+      fetchRoutes(pts, [poly], function (rs, errMsg) {
+        if (!rs) { showMsg(errMsg || "Nie znaleziono objazdu."); return; }
+        routes = rs; selectRoute(0, true);
+        showMsg("Objazd wyznaczony.");
+        speak("Objazd wyznaczony");
+        updateNav();
+      });
+    });
+  });
+  // punkty od biezacej pozycji przez pozostale przystanki do celu
+  function remainingPoints(done) {
+    var leg = currentLeg();
+    legOffset += leg;
+    legTargets = legTargets.slice(leg);
+    done([myPos].concat(legTargets));
+  }
+  // przelicz trase od biezacej pozycji przez pozostale przystanki
+  // i punkty "przez" do celu (zmiana trybu/unikania/punktu w jazdy)
+  function rerouteRemaining() {
+    if (!myPos || !dest || !route) return;
+    remainingPoints(function (pts) {
+      fetchRoutes(pts, undefined, function (rs, errMsg) {
+        if (!rs) { showMsg(errMsg || "Nie udało się przeliczyć trasy."); return; }
+        routes = rs;
+        selectRoute(0, true);
+        showMsg("Przeliczono trasę (" + MODE_LABEL[routeMode] + "): "
+          + fmtDist(route.totalKm * 1000) + ", " + fmtTime(mopedSec(route)) + ".");
+        speak("Przeliczono trasę");
+        if (navigating) updateNav();
+      });
+    });
+  }
+  function currentLeg() {
+    for (var i = 0; i < route.legs.length; i++)
+      if (progIdx <= route.legs[i].endIdx) return i;
+    return route.legs.length - 1;
+  }
+
+  function progress() {
+    var best = Infinity, bestIdx = progIdx;
+    var from = Math.max(0, progIdx - 30);
+    for (var i = from; i < route.pts.length; i++) {
+      var d = haversineM(myPos.lat, myPos.lon, route.pts[i][1], route.pts[i][0]);
+      if (d < best) { best = d; bestIdx = i; }
+    }
+    return { idx: bestIdx, offM: best };
+  }
+
+  var DIRS = ["północ", "północny wschód", "wschód", "południowy wschód",
+              "południe", "południowy zachód", "zachód", "północny zachód"];
+  function updateNav() {
+    if (!route || !myPos || paused) return;
+    var prog = progress();
+    progIdx = prog.idx;
+    var totalM = route.cum[route.cum.length - 1];
+    var alongM = route.cum[progIdx];
+    var remM = Math.max(0, totalM - alongM);
+    var remSec = Math.max(mopedSec(route) * (totalM ? remM / totalM : 0),
+                          remM / (MAX_KMH / 3.6));
+    var leg = currentLeg();
+    var legEndM = route.cum[route.legs[leg].endIdx];
+    var legRemM = Math.max(0, legEndM - alongM);
+    var names = legTargets;
+
+    // dojazd do przystanku / celu
+    if (legRemM < 40 && prog.offM < 80 && !arrivedLegs[leg]) {
+      arrivedLegs[leg] = 1;
+      if (leg < legTargets.length - 1) {
+        if (!names[leg].via) {
+          showMsg("Przystanek: " + shortName(names[leg].name));
+          speak("Dojechałeś do przystanku: " + shortName(names[leg].name));
+        }
+      } else {
+        speak("Jesteś u celu");
+      }
+    }
+
+    // zjechanie z trasy -> przelicz przez pozostale przystanki
+    if (prog.offM > 60 && Date.now() - lastReroute > 20000 && remM > 100) {
+      lastReroute = Date.now();
+      remainingPoints(function (pts) {
+        fetchRoutes(pts, undefined, function (rs) {
+          if (rs && navigating && !paused) {
+            routes = rs; selectRoute(0, true);
+            showMsg("Przeliczono trasę.");
+            speak("Przeliczono trasę");
+          }
+        });
+      });
+    }
+
+    var next = null, after = null, nextIdx = -1;
+    for (var i = 0; i < route.maneuvers.length; i++) {
+      if (route.maneuvers[i].beginIdx > progIdx + 1) {
+        next = route.maneuvers[i]; nextIdx = i;
+        after = route.maneuvers[i + 1] || null;
+        break;
+      }
+    }
+    var manDistEl = document.getElementById("man-dist");
+    var manInstrEl = document.getElementById("man-instr");
+    var manNextEl = document.getElementById("man-next");
+    var arrived = remM < 40 && prog.offM < 80;
+    if (arrived) {
+      manDistEl.innerHTML = tic("flag", "big");
+      manInstrEl.textContent = "Jesteś u celu";
+      manNextEl.textContent = dest ? dest.name : "";
+      manMiniArrEl.innerHTML = tic("flag");
+      manMiniDistEl.textContent = "Cel";
+    } else if (next) {
+      var toMan = Math.max(0,
+        route.cum[Math.min(next.beginIdx, route.cum.length - 1)] - alongM);
+      manDistEl.textContent = "za " + fmtDist(toMan);
+      manInstrEl.textContent = next.instruction || "Jedź dalej";
+      manNextEl.textContent = after && after.instruction
+        ? "Potem: " + after.instruction : "";
+      manMiniArrEl.innerHTML = tic(manArrow(next.instruction));
+      manMiniDistEl.textContent = fmtDist(toMan);
+      // glos: 500 / 200 / 50 m przed manewrem
+      [500, 200, 50].forEach(function (th) {
+        var key = nextIdx + ":" + th;
+        if (toMan <= th && toMan > th - 250 && !spokenMan[key]
+            && next.instruction) {
+          spokenMan[key] = 1;
+          speak(th === 50 ? next.instruction
+               : "Za " + th + " metrów: " + next.instruction);
+        }
+      });
+    } else {
+      manDistEl.textContent = fmtDist(remM);
+      manInstrEl.textContent = "Jedź do celu";
+      manNextEl.textContent = "";
+      manMiniArrEl.innerHTML = tic("arrow-up");
+      manMiniDistEl.textContent = fmtDist(remM);
+    }
+
+    // fotoradar przed nami
+    radarEl.style.display = "none";
+    manMiniEl.classList.remove("radar");
+    if (SET.radarWarn) {
+      for (var ri = 0; ri < routeRadars.length; ri++) {
+        var rd = routeRadars[ri];
+        var ahead = rd.alongM - alongM;
+        if (ahead > 0 && ahead <= 400) {
+          radarEl.style.display = "block";
+          manMiniEl.classList.add("radar");
+          radarEl.innerHTML = tic("speedcam") + " " + (rd.type === 1 ? "Odcinkowy pomiar prędkości"
+            : "Fotoradar") + " za " + fmtDist(ahead)
+            + (rd.limit ? " · limit " + rd.limit + " km/h" : "");
+          if (!warnedRadars[ri]) {
+            warnedRadars[ri] = 1;
+            speak("Uwaga, " + (rd.type === 1 ? "odcinkowy pomiar prędkości"
+              : "fotoradar") + (rd.limit ? ", limit " + rd.limit : ""));
+          }
+          break;
+        }
+      }
+    }
+
+    var kmh = Math.round(myPos.speedKmh || 0);
+    var allowed = allowedKmh();
+    var warnKmh = SET.speedWarnKmh > 0 ? SET.speedWarnKmh : MAX_KMH;
+    // czerwien i glos po przekroczeniu dozwolonej (albo wlasnego progu,
+    // jesli ustawiony nizej)
+    warnKmh = Math.min(warnKmh, allowed);
+    speedEl.innerHTML = kmh + " <small>km/h</small>";
+    speedEl.classList.toggle("over", kmh > warnKmh);
+    miniSpeedEl.innerHTML = kmh + " <small>km/h</small>";
+    miniEl.classList.toggle("over", kmh > warnKmh);
+    document.getElementById("limit-sign").textContent = allowed;
+    document.getElementById("mini-limit-sign").textContent = allowed;
+    miniDistEl.innerHTML = tic("flag") + " " + fmtDist(remM);
+    updateFuel(remM);
+    if (kmh > warnKmh && Date.now() - lastSpeedWarn > 60000) {
+      lastSpeedWarn = Date.now();
+      speak("Za szybko. Powyżej " + Math.round(warnKmh)
+        + " kilometrów na godzinę.");
+    }
+    var hdNow = courseDeg != null ? courseDeg : myPos.heading;
+    if (hdNow != null) {
+      document.getElementById("comp-arr").style.transform =
+        "rotate(" + angDiff(hdNow, map.getBearing()) + "deg)";
+      document.getElementById("comp-dir").textContent =
+        DIRS[Math.round(hdNow / 45) % 8];
+    }
+    var eta = new Date(Date.now() + remSec * 1000);
+    var legSec = Math.max(legMopedSec(route.legs[leg])
+        * (route.legs[leg].km ? legRemM / (route.legs[leg].km * 1000) : 0),
+        legRemM / (MAX_KMH / 3.6));
+    etaEl.innerHTML = (legTargets.length > 1 && leg < legTargets.length - 1
+        ? tic("pin") + " " + esc(shortName(names[leg].name)) + ": <b>" + fmtDist(legRemM)
+          + "</b> · " + fmtTime(legSec) + "<br>" : "")
+      + tic("flag") + " <b>" + fmtDist(remM) + "</b> · " + fmtTime(remSec)
+      + " · przyjazd <b>" + fmtClock(eta.getTime()) + "</b>"
+      + (kmh > warnKmh
+          ? "<br><span style='color:#ef4444;font-weight:bold'>" + tic("alert") + " Za szybko — "
+            + "powyżej " + Math.round(warnKmh) + " km/h!</span>" : "");
+
+    if (followMe) {
+      // przy kursie z trasy (brak GPS heading) dosuwamy kurs do
+      // kierunku trasy, zeby mapa plynnie szla za zakretami
+      if (headingUp && !rotateSuspended && prog.offM < 80
+          && (myPos.speedKmh || 0) >= 5) {
+        var rb2 = routeBearingAhead();
+        if (rb2 != null) smoothCourse(rb2, 0.25);
+      }
+      map.easeTo({ center: [myPos.lon, myPos.lat],
+                   zoom: Math.max(map.getZoom(), 15),
+                   bearing: desiredBearing(),
+                   duration: 650, essential: true });
+    }
+    paintOrient();
+  }
+
+
+  // ---- odtwarzacz Metrolist: sterowanie osobna aplikacja przez mostek ----
+  var musicWrap = document.getElementById("music-wrap");
+  var musicPanel = document.getElementById("music-panel");
+  var musicMini = document.getElementById("music-mini");
+  var musicCollapsed = true;
+  try { musicCollapsed = localStorage.getItem("nav_music_collapsed") !== "0"; }
+  catch (e) { }
+  function musicInstalled() {
+    try {
+      return !!(window.PanelNet && PanelNet.isMetrolistInstalled
+        && PanelNet.isMetrolistInstalled());
+    } catch (e) { return false; }
+  }
+  function refreshMusic() {
+    var ok = musicInstalled();
+    document.getElementById("music-controls").style.display = ok ? "block" : "none";
+    document.getElementById("music-missing").style.display = ok ? "none" : "block";
+    updateMusicPlayBtn();
+  }
+  // ikona i etykieta play/pauza wg faktycznego stanu odtwarzania
+  var musicPlaying = false;
+  function paintMusicPlayBtn() {
+    document.getElementById("music-play-ic").innerHTML =
+      tic(musicPlaying ? "pause" : "play");
+    document.getElementById("music-play-lbl").textContent =
+      musicPlaying ? "Pauza" : "Play";
+    document.getElementById("music-play").title =
+      musicPlaying ? "Pauza" : "Odtwarzaj";
+  }
+  function updateMusicPlayBtn() {
+    try {
+      if (window.PanelNet && PanelNet.isMusicPlaying)
+        musicPlaying = !!PanelNet.isMusicPlaying();
+    } catch (e) { }
+    paintMusicPlayBtn();
+  }
+  // odswiezanie stanu co sekunde, gdy panel jest rozwiniety
+  setInterval(function () {
+    if (!musicCollapsed && SET.metrolistPlayer) updateMusicPlayBtn();
+  }, 1000);
+  function applyMusic() {
+    musicWrap.classList.toggle("open", !musicCollapsed);
+    musicMini.style.display = musicCollapsed ? "block" : "none";
+    if (!musicCollapsed) refreshMusic();
+    positionMusic();
+  }
+  function setMusicCollapsed(c) {
+    musicCollapsed = c;
+    try { localStorage.setItem("nav_music_collapsed", c ? "1" : "0"); }
+    catch (e) { }
+    applyMusic();
+  }
+  function applyMusicSetting() {
+    musicWrap.style.display = SET.metrolistPlayer ? "flex" : "none";
+    if (SET.metrolistPlayer) applyMusic();
+  }
+  // pozycja w pionie: nad przyciskiem pozycji, a podczas jazdy nad
+  // panelem jazdy (albo nad pigułka), zeby nie nachodzic na baner
+  // manewru ani panel jazdy; w poziomie CSS trzyma panel w prawym
+  // gornym rogu (baner i panel jazdy sa z lewej)
+  function positionMusic() {
+    if (window.matchMedia
+        && window.matchMedia("(orientation: landscape) and (min-width: 600px)").matches) {
+      musicPanel.style.maxHeight = "";
+      return;
+    }
+    var bottomPx = 210;  // nad przyciskiem Moja pozycja
+    if (navigating && bottomEl.style.display !== "none" && bottomEl.offsetHeight)
+      bottomPx = bottomEl.offsetHeight + 10;
+    else if (navigating)
+      bottomPx = 142;    // nad przyciskiem pozycji przy zwinietym panelu
+    else if (summaryEl.style.display !== "none" && summaryEl.offsetHeight)
+      bottomPx = summaryEl.offsetHeight + 36;
+    // +56: przycisk kompasu nad celownikiem, muzyka nad kompasem
+    musicWrap.style.bottom = "calc(" + (bottomPx + 56)
+      + "px + env(safe-area-inset-bottom))";
+    if (!musicCollapsed) {
+      var topSpace = (navigating && manEl.style.display !== "none")
+        ? manEl.offsetHeight + 8 : 8;
+      var avail = window.innerHeight - bottomPx - topSpace - 10;
+      musicPanel.style.maxHeight = Math.max(140, avail) + "px";
+    }
+  }
+  musicMini.addEventListener("click", function () { setMusicCollapsed(false); });
+  document.getElementById("music-hide").addEventListener("click", function () {
+    setMusicCollapsed(true);
+  });
+  function musicControl(action) {
+    var ok = false;
+    try {
+      ok = !!(window.PanelNet && PanelNet.metrolistControl
+        && PanelNet.metrolistControl(action));
+    } catch (e) { }
+    if (!ok) { refreshMusic(); showMsg("Nie udało się sterować Metrolistem."); }
+  }
+  document.getElementById("music-prev").addEventListener("click", function () {
+    musicControl("prev");
+  });
+  document.getElementById("music-play").addEventListener("click", function () {
+    musicControl("playpause");
+    // od razu przelacz ikone, potem zweryfikuj prawdziwy stan,
+    // gdy odtwarzacz zdazy zareagowac
+    musicPlaying = !musicPlaying;
+    paintMusicPlayBtn();
+    setTimeout(updateMusicPlayBtn, 400);
+    setTimeout(updateMusicPlayBtn, 1000);
+  });
+  document.getElementById("music-next").addEventListener("click", function () {
+    musicControl("next");
+  });
+  document.getElementById("music-voldown").addEventListener("click", function () {
+    musicControl("voldown");
+  });
+  document.getElementById("music-volup").addEventListener("click", function () {
+    musicControl("volup");
+  });
+  document.getElementById("music-open").addEventListener("click", function () {
+    var ok = false;
+    try {
+      ok = !!(window.PanelNet && PanelNet.openMetrolist
+        && PanelNet.openMetrolist());
+    } catch (e) { }
+    if (!ok) { refreshMusic(); showMsg("Nie udało się otworzyć Metrolista."); }
+  });
+  document.getElementById("music-get").addEventListener("click", function () {
+    if (window.PanelNet && PanelNet.openMetrolistReleases)
+      PanelNet.openMetrolistReleases();
+    else window.open("https://github.com/MetrolistGroup/Metrolist/releases", "_blank");
+  });
+  window.addEventListener("resize", positionMusic);
+  window.addEventListener("orientationchange", function () {
+    setTimeout(positionMusic, 150);
+  });
+  if (window.ResizeObserver) {
+    var musicRO = new ResizeObserver(positionMusic);
+    musicRO.observe(bottomEl); musicRO.observe(manEl); musicRO.observe(summaryEl);
+  }
+  if (window.MutationObserver) {
+    var musicMO = new MutationObserver(positionMusic);
+    [bottomEl, manEl, summaryEl].forEach(function (el) {
+      musicMO.observe(el, { attributes: true, attributeFilter: ["style"] });
+    });
+  }
+  applyMusicSetting();
+
+  document.getElementById("comp-arr").innerHTML = tic("arrow-up");
+  paintOrient();
+  manMiniArrEl.innerHTML = tic("arrow-up");
+  loadSettings();
+  updateFsBtns();
+  loadPlaces();
+  renderStops();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">Radar Mareckiego 4×2</string>
+    <string name="widget_description">Zegar, bieżąca miejscowość i kafelki: Nawigacja, MAPA, Pogoda i PERUN.</string>
+    <string name="widget_name_4x1">Radar Mareckiego 4×1</string>
+    <string name="widget_description_4x1">Wąski pasek: orzeł, nazwa, bieżąca miejscowość i zegar.</string>
+    <string name="widget_name_4x3">Radar Mareckiego 4×3</string>
+    <string name="widget_description_4x3">Zegar, bieżąca miejscowość i większe kafelki: Nawigacja, MAPA, Pogoda i PERUN.</string>
+    <string name="widget_name_4x4">Radar Mareckiego 4×4</string>
+    <string name="widget_description_4x4">Zegar, bieżąca miejscowość i duże kafelki z opisami: Nawigacja, MAPA, Pogoda i PERUN.</string>
+</resources>

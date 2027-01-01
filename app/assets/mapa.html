@@ -1,0 +1,2030 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radar Mareckiego — mapa</title>
+<link rel="stylesheet" href="maplibre-gl.css">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background:#11130e; color:#f0ebdb; font-family:"Roboto Condensed",sans-serif; }
+  #map { position:absolute; inset:0; background:#11130e; }
+  #bar {
+    position:absolute; top:0; left:0; right:0; z-index:1000;
+    display:flex; gap:8px; padding:10px; overflow-x:auto;
+    background:linear-gradient(rgba(17,19,14,.92), rgba(17,19,14,0));
+  }
+  .chip {
+    flex:0 0 auto; padding:9px 12px; border-radius:999px; font-size:14px;
+    max-width:100%; white-space:nowrap; line-height:1.25;
+    background:rgba(27,30,22,.92); color:#a8a794; border:1px solid #5c5236; opacity:.9;
+  }
+  .chip .tico { color:#a8a794; margin-right:6px; vertical-align:-3px; }
+  .chip.on { color:#11130e; font-weight:bold; opacity:1; }
+  .chip.on .tico { color:#11130e; }
+  .chip .state { display:inline-flex; margin-right:5px; vertical-align:-2px; }
+  .chip .state svg { width:13px; height:13px; }
+  #status-btn .tico svg, #search-btn .tico svg, #locate-btn .tico svg { width:21px; height:21px; }
+  #status-btn.err .tico { color:#11130e; }
+  button .tico { vertical-align:-3px; }
+  .search-result .tico, #plane-title .tico, #ship-title .tico { margin-right:6px; }
+  #chip-planes.on { background:#e8a33d; border-color:#e8a33d; }
+  #chip-ships.on { background:#9caf5f; border-color:#9caf5f; }
+  #chip-cams.on { background:#d6c48f; border-color:#d6c48f; }
+  #chip-radars.on { background:#e4572e; border-color:#e4572e; }
+  #status-btn {
+    position:absolute; left:10px; bottom:26px; z-index:1001;
+    width:42px; height:42px; border-radius:50%;
+    background:rgba(27,30,22,.92); color:#d8d2be; border:2px solid #5c5236;
+    font-size:19px; font-weight:bold; font-style:italic; line-height:1;
+  }
+  #status-btn.err { background:#e8a33d; border-color:#e8a33d; color:#11130e; font-style:normal; }
+  #status {
+    position:absolute; left:10px; bottom:26px; z-index:1000; max-width:calc(100% - 76px);
+    background:rgba(27,30,22,.92); border:1px solid #5c5236; border-radius:8px;
+    padding:8px 34px 8px 12px; font-size:13px; line-height:1.45; color:#d8d2be;
+  }
+  #status[hidden] { display:none; }
+  #status .err { color:#fbbf24; }
+  #status-close {
+    position:absolute; top:2px; right:4px; width:28px; height:28px;
+    background:none; border:none; color:#a8a794; font-size:20px; line-height:1;
+  }
+  .maplibregl-popup-content { max-width:calc(100vw - 24px); overflow-wrap:break-word; background:#1b1e16; color:#f0ebdb; border:1px solid #5c5236; border-radius:8px;
+    font-size:15px; line-height:1.5; padding:12px 14px; }
+  .maplibregl-popup-content b { font-size:17px; }
+  .maplibregl-popup-content a { color:#e8a33d; }
+  .maplibregl-popup-tip { border-top-color:#1b1e16 !important; border-bottom-color:#1b1e16 !important; }
+  .maplibregl-popup-close-button { color:#f0ebdb; font-size:18px; padding:2px 8px; }
+  .maplibregl-ctrl-attrib { background:rgba(17,19,14,.7) !important; color:#7d7f6e !important; font-size:10px; }
+  .maplibregl-ctrl-attrib a { color:#7d7f6e !important; }
+  .maplibregl-ctrl-group { background:#1b1e16; }
+  .maplibregl-ctrl-group button + button { border-top-color:#3d3a2c; }
+  .maplibregl-ctrl button .maplibregl-ctrl-icon { filter:invert(90%); }
+  /* ciemny podkład: filtr tylko na canvasie z kafelkami, markery DOM bez zmian */
+  .maplibregl-canvas { filter: invert(90%) hue-rotate(180deg) brightness(0.9) contrast(0.9); }
+  .ic { cursor:pointer; text-align:center; line-height:1; text-shadow:0 0 4px #000; }
+  /* samoloty: kolor ikony dziedziczony z markera (cywilne wg wysokosci,
+     czerwien = wojskowe); .tico ma na sztywno bursztyn, wiec tu nadpisujemy */
+  .plane-ic .tico { color:inherit; }
+  .plane-ic svg { filter:drop-shadow(0 0 2px #000) drop-shadow(0 0 1px #000); }
+  /* helikopter: mocna czarna obwodka, zeby pierscien wirnika nie ginął
+     w gestej grupie cywilnych; wojskowy helikopter nadpisuje ja nizej
+     zol-to-czarna obwodka .plane-mil */
+  .plane-heli svg { filter:
+    drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000)
+    drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000)
+    drop-shadow(0 0 3px #000); }
+  /* wojskowe: czerwona ikona z zol-to-czarna obwodka (wewnetrzna czarna
+     kontura, zewnetrzna zolta), zeby nie zlewala sie z zadnym kolorem
+     wysokosci cywilnych */
+  .plane-mil svg { filter:
+    drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000)
+    drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000)
+    drop-shadow(2px 0 0 #ffd600) drop-shadow(-2px 0 0 #ffd600)
+    drop-shadow(0 2px 0 #ffd600) drop-shadow(0 -2px 0 #ffd600)
+    drop-shadow(0 0 3px #ffd600); }
+  .lg-mil .tico { color:#e53935; }
+  .lg-swatch .tico { color:inherit; }
+  #search-btn {
+    position:absolute; right:10px; top:70px; z-index:1001;
+    width:42px; height:42px; border-radius:50%;
+    background:rgba(27,30,22,.92); color:#f0ebdb; border:2px solid #5c5236;
+    font-size:18px; line-height:1;
+  }
+  #locate-btn {
+    position:absolute; right:10px; top:122px; z-index:1001;
+    width:42px; height:42px; border-radius:50%;
+    background:rgba(27,30,22,.92); color:#e8a33d; border:2px solid #5c5236;
+    font-size:21px; line-height:1;
+  }
+  .me-dot {
+    width:18px; height:18px; border-radius:50%;
+    background:#e8a33d; border:3px solid #fff;
+    box-shadow:0 0 0 6px rgba(232,163,61,.35), 0 0 10px #000;
+  }
+  #search {
+    position:absolute; left:10px; right:10px; top:64px; z-index:1002;
+    background:rgba(27,30,22,.96); border:1px solid #5c5236; border-radius:8px;
+    padding:10px; max-height:calc(100% - 74px); overflow-y:auto;
+    -webkit-overflow-scrolling:touch;
+  }
+  #search[hidden] { display:none; }
+  #search-form { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  #search-input {
+    flex:1 1 160px; min-width:0; padding:11px 12px; border-radius:6px;
+    background:#11130e; color:#f0ebdb; border:2px solid #5c5236; font-size:16px;
+  }
+  #search-go {
+    flex:0 1 auto; min-width:0; padding:11px 12px; white-space:normal; overflow-wrap:break-word; border-radius:6px; font-size:15px;
+    font-weight:bold; background:#e8a33d; color:#11130e; border:2px solid #e8a33d;
+  }
+  #search-go[disabled] { opacity:.55; }
+  #search-close {
+    flex:0 0 auto; width:36px; height:36px; background:none; border:none;
+    color:#a8a794; font-size:24px; line-height:1;
+  }
+  #search-msg { padding:10px 4px 2px; font-size:14px; color:#fbbf24; }
+  #search-msg[hidden] { display:none; }
+  .search-result {
+    display:block; width:100%; text-align:left; padding:10px 8px; margin-top:6px; overflow-wrap:break-word;
+    background:#1b1e16; color:#f0ebdb; border:1px solid #3d3a2c; border-radius:6px;
+    font-size:15px; line-height:1.35;
+  }
+  .search-result b { display:block; font-size:16px; }
+  .search-result span { display:block; color:#a8a794; font-size:13px; }
+
+  #plane-card, #ship-card {
+    position:absolute; left:8px; right:8px; bottom:8px; z-index:1003;
+    max-height:72%; overflow-y:auto;
+    background:rgba(27,30,22,.97); border:1px solid #5c5236; border-radius:8px;
+    padding:12px 14px 14px; box-shadow:0 6px 24px rgba(0,0,0,.55);
+  }
+  #plane-card[hidden], #ship-card[hidden] { display:none; }
+  #plane-close, #ship-close {
+    position:absolute; top:4px; right:6px; width:36px; height:36px;
+    background:none; border:none; color:#a8a794; font-size:26px; line-height:1; z-index:2;
+  }
+  #plane-title, #ship-title { font-size:24px; overflow-wrap:break-word; font-weight:bold; letter-spacing:.5px; padding-right:36px; color:#e8a33d; }
+  #plane-sub, #ship-sub { color:#d8d2be; font-size:15px; margin-top:2px; }
+  #plane-mil { color:#ef4444; font-weight:bold; }
+  #plane-photo, #ship-photo { margin-top:10px; }
+  #plane-photo img, #ship-photo img { width:100%; border-radius:6px; display:block; }
+  #plane-photo .cap, #ship-photo .cap { color:#a8a794; font-size:12px; margin-top:4px; }
+  #plane-photo a, #ship-photo a { color:#e8a33d; }
+  #ship-note { color:#a8a794; font-size:12px; margin-top:10px; }
+  #plane-grid, #ship-grid {
+    display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px;
+  }
+  .pcell { background:#11130e; border:1px solid #3d3a2c; border-radius:6px; padding:8px 10px; }
+  .pcell .k { color:#c98f4e; font-size:11px; letter-spacing:1px; }
+  .pcell { min-width:0; } .pcell .v { font-size:17px; font-weight:bold; margin-top:2px; overflow-wrap:break-word; word-break:normal; }
+  .pcell .u { color:#a8a794; font-size:13px; font-weight:normal; }
+  @media (orientation:landscape) and (min-width:600px) {
+    #search { left:auto; width:min(46%,520px); }
+    #plane-card, #ship-card { left:auto; width:min(46%,520px); max-height:calc(100% - 16px); }
+    #plane-grid, #ship-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+    #status { max-width:min(46%,520px); }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="bar">
+  <button class="chip" id="chip-planes" aria-pressed="false" title="Warstwa wyłączona"><span class="state" data-state></span><span data-ic="plane"></span>Samoloty <span id="n-planes"></span></button>
+  <button class="chip" id="chip-ships" aria-pressed="false" title="Warstwa wyłączona"><span class="state" data-state></span><span data-ic="ship"></span>Statki <span id="n-ships"></span></button>
+  <button class="chip" id="chip-cams" aria-pressed="false" title="Warstwa wyłączona"><span class="state" data-state></span><span data-ic="camera"></span>Kamery <span id="n-cams"></span></button>
+  <button class="chip" id="chip-radars" aria-pressed="false" title="Warstwa wyłączona"><span class="state" data-state></span><span data-ic="speedcam"></span>Radary <span id="n-radars"></span></button>
+</div>
+<button id="status-btn" aria-label="Pokaż status mapy" title="Status"><span data-ic="info"></span></button>
+<div id="status" hidden>
+  <button id="status-close" aria-label="Ukryj status"><span data-ic="close"></span></button>
+  <div id="status-text">Wszystkie warstwy są wyłączone — włącz te, które chcesz widzieć.</div>
+</div>
+<button id="search-btn" aria-label="Szukaj miejsca na mapie" title="Szukaj"><span data-ic="search"></span></button>
+<button id="locate-btn" aria-label="Moja lokalizacja" title="Moja lokalizacja"><span data-ic="target"></span></button>
+<div id="search" hidden>
+  <form id="search-form">
+    <input id="search-input" type="search" autocomplete="off" enterkeyhint="search"
+           placeholder="Szukaj miejsca, np. Bielsko-Biała">
+    <button type="submit" id="search-go"><span data-ic="search"></span> Szukaj</button>
+    <button type="button" id="search-close" aria-label="Zamknij wyszukiwanie"><span data-ic="close"></span></button>
+  </form>
+  <div id="search-msg" hidden></div>
+  <div id="search-results"></div>
+</div>
+
+
+<div id="plane-card" hidden>
+  <button id="plane-close" aria-label="Zamknij opis samolotu"><span data-ic="close"></span></button>
+  <div id="plane-title"></div>
+  <div id="plane-sub"></div>
+  <div id="plane-photo"></div>
+  <div id="plane-grid"></div>
+</div>
+
+<div id="ship-card" hidden>
+  <button id="ship-close" aria-label="Zamknij opis statku"><span data-ic="close"></span></button>
+  <div id="ship-title"></div>
+  <div id="ship-sub"></div>
+  <div id="ship-photo"></div>
+  <div id="ship-grid"></div>
+  <div id="ship-note"><span data-ic="ship"></span> Pozycja z AIS może być opóźniona — dane statków bywają sprzed kilku godzin.</div>
+</div>
+
+<script src="maplibre-gl.js"></script>
+<script src="kamery_geo.js"></script>
+<script src="radary.js"></script>
+<script src="tactical-icons.js"></script>
+<script>
+(function () {
+  "use strict";
+  var map = new maplibregl.Map({
+    container: "map",
+    center: [19.40, 52.10],
+    zoom: 5,
+    attributionControl: { compact: false },
+    style: {
+      version: 8,
+      sources: {
+        osm: {
+          type: "raster",
+          tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+          tileSize: 256,
+          maxzoom: 19,
+          attribution: "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a>"
+        }
+      },
+      layers: [{ id: "osm", type: "raster", source: "osm" }]
+    }
+  });
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+
+  // wszystkie warstwy startują odznaczone — włącza je sam Marecki,
+  // dane pobieramy dopiero po włączeniu warstwy; w ustawieniach programu
+  // może zaznaczyć warstwy włączane same na starcie (fabrycznie żadna)
+  var state = { planes: false, ships: false, cams: false, radars: false };
+  var settings = {
+    layers: { planes: false, ships: false, cams: false, radars: false },
+    planeRefreshSec: 15, speedUnits: "both"
+  };
+  function mergeSettings(s) {
+    if (!s || typeof s !== "object") return;
+    if (s.layers) {
+      ["planes", "ships", "cams", "radars"].forEach(function (k) {
+        settings.layers[k] = !!s.layers[k];
+      });
+    }
+    var r = parseInt(s.planeRefreshSec, 10);
+    if (r >= 10 && r <= 600) settings.planeRefreshSec = r;
+    if (s.speedUnits === "both" || s.speedUnits === "kmh")
+      settings.speedUnits = s.speedUnits;
+  }
+  try {
+    if (window.PanelNet && PanelNet.getSettings)
+      mergeSettings(JSON.parse(PanelNet.getSettings()));
+  } catch (e) { /* zostają wartości domyślne */ }
+  // markery każdej warstwy trzymamy w tablicach, przełączniki dodają/usuwają je z mapy
+  var layers = { planes: [], ships: [], cams: [], radars: [] };
+  function clearLayer(key) {
+    layers[key].forEach(function (m) { m.remove(); });
+    layers[key] = [];
+  }
+  function addMarker(key, lngLat, el, popupHtml) {
+    var m = new maplibregl.Marker({ element: el }).setLngLat(lngLat);
+    if (popupHtml) m.setPopup(new maplibregl.Popup({ offset: 14 }).setHTML(popupHtml));
+    layers[key].push(m);
+    if (state[key]) m.addTo(map);
+    return m;
+  }
+  function iconEl(html, size) {
+    var el = document.createElement("div");
+    el.className = "ic";
+    el.style.width = size + "px"; el.style.height = size + "px";
+    el.innerHTML = html;
+    return el;
+  }
+  var statusEl = document.getElementById("status");
+  var statusTextEl = document.getElementById("status-text");
+  var statusBtn = document.getElementById("status-btn");
+  var msgs = {};
+
+  // Natywny przycisk menu (☰) aplikacji pływa nad WebView na wysokości
+  // lupki/celownika; wysoka karta samolotu/statku (i panel wyszukiwarki)
+  // wchodzi pod niego i zasłania jej przycisk zamykania X. Dlatego przy
+  // otwartym panelu chowamy ☰ przez mostek, a po zamknięciu wraca.
+  function syncMenuBtn() {
+    var open = ["plane-card", "ship-card", "search", "status"].some(
+      function (id) {
+        var e = document.getElementById(id);
+        return e && !e.hidden;
+      });
+    if (window.PanelNet && PanelNet.setMenuButtonHidden)
+      PanelNet.setMenuButtonHidden(open);
+  }
+  window.__syncMenuBtn = syncMenuBtn;
+  syncMenuBtn();
+
+  // status domyślnie zwinięty do małego przycisku „i”, żeby nie zakrywał mapy;
+  // błąd źródła zmienia przycisk w pomarańczowy „!”
+  function setStatusOpen(open) {
+    statusEl.hidden = !open;
+    statusBtn.style.display = open ? "none" : "";
+    statusBtn.setAttribute("aria-label", open ? "Ukryj status mapy" : "Pokaż status mapy");
+    syncMenuBtn();
+  }
+  statusBtn.addEventListener("click", function () { setStatusOpen(true); });
+  document.getElementById("status-close").addEventListener("click", function () {
+    setStatusOpen(false);
+  });
+
+  function renderStatus() {
+    var parts = [];
+    for (var k in msgs) if (msgs[k]) parts.push(msgs[k]);
+    var html = parts.length ? parts.join("<br>")
+      : "Wszystkie warstwy są wyłączone — włącz te, które chcesz widzieć.";
+    statusTextEl.innerHTML = html;
+    var hasErr = html.indexOf("class='err'") !== -1 || html.indexOf('class="err"') !== -1;
+    statusBtn.classList.toggle("err", hasErr);
+    statusBtn.innerHTML = tic(hasErr ? "alert" : "info");
+  }
+  function setMsg(key, html) { msgs[key] = html; renderStatus(); }
+
+  // ---- pobieranie: natywny mostek aplikacji (bez CORS), awaryjnie fetch ----
+  var cbSeq = 0, cbs = {};
+  window.__netCb = function (id, ok, body, status, retrySec) {
+    var cb = cbs[id]; delete cbs[id];
+    if (cb) cb(ok ? body : null, status || 0, retrySec || 0);
+  };
+  // done(dane|null, kod HTTP, Retry-After w sekundach) — kod jest potrzebny,
+  // żeby odróżnić limit zapytań (429) od braku danych / awarii sieci
+  function getJSON(url, done) {
+    if (window.PanelNet && PanelNet.fetch) {
+      var id = ++cbSeq; cbs[id] = function (body, status, retrySec) {
+        if (!body) return done(null, status, retrySec);
+        try { done(JSON.parse(body), status, retrySec); }
+        catch (e) { done(null, status, retrySec); }
+      };
+      PanelNet.fetch(url, id);
+    } else {
+      fetch(url).then(function (r) {
+        var retry = parseInt(r.headers.get("Retry-After") || "0", 10) || 0;
+        if (!r.ok) return done(null, r.status, retry);
+        return r.json().then(function (d) { done(d, r.status, retry); });
+      }).catch(function () { done(null, 0, 0); });
+    }
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  // ---- WYSZUKIWARKA MIEJSC (Nominatim OpenStreetMap) ----
+  // Tylko na wyraźne szukanie (Enter/przycisk), maks. 1 zapytanie/s, bez podpowiedzi.
+  var searchBtn = document.getElementById("search-btn");
+  var searchPanel = document.getElementById("search");
+  var searchInput = document.getElementById("search-input");
+  var searchGo = document.getElementById("search-go");
+  var searchMsg = document.getElementById("search-msg");
+  var searchResults = document.getElementById("search-results");
+  var searchPin = null, searchBusy = false, lastSearchAt = 0;
+  var PLACE_TYPES = {
+    country: "kraj", state: "województwo/region", region: "region",
+    county: "powiat", city: "miasto", town: "miasto", village: "wieś",
+    suburb: "dzielnica", neighbourhood: "osiedle", municipality: "gmina",
+    administrative: "miejscowość/obszar", road: "ulica", street: "ulica",
+    house: "adres", building: "budynek", amenity: "obiekt", shop: "sklep",
+    tourism: "atrakcja", leisure: "obiekt rekreacyjny", natural: "miejsce",
+    railway: "kolej", aeroway: "lotnisko", waterway: "woda", boundary: "obszar"
+  };
+  function clearSearchPin() {
+    if (searchPin) { searchPin.remove(); searchPin = null; }
+  }
+  function setSearchOpen(open, clearPin) {
+    searchPanel.hidden = !open;
+    searchBtn.style.display = open ? "none" : "";
+    if (open) {
+      setTimeout(function () { searchInput.focus(); }, 60);
+    } else if (clearPin) {
+      clearSearchPin();
+    }
+    syncMenuBtn();
+  }
+  searchBtn.addEventListener("click", function () { setSearchOpen(true, false); });
+  document.getElementById("search-close").addEventListener("click", function () {
+    setSearchOpen(false, true);
+  });
+  function showSearchMsg(text) {
+    searchMsg.textContent = text || "";
+    searchMsg.hidden = !text;
+  }
+  function goToPlace(r) {
+    var lat = parseFloat(r.lat), lon = parseFloat(r.lon);
+    if (isNaN(lat) || isNaN(lon)) return;
+    clearSearchPin();
+    var name = r.name || (r.display_name || "").split(",")[0] || "Miejsce";
+    var pinEl = iconEl('<div style="font-size:34px;line-height:0">' + tic("pin") + '</div>', 38);
+    searchPin = new maplibregl.Marker({ element: pinEl, anchor: "bottom" })
+      .setLngLat([lon, lat])
+      .setPopup(new maplibregl.Popup({ offset: 30 }).setHTML(
+        "<b>" + tic("pin") + esc(name) + "</b>" +
+        (r.display_name ? "<br>" + esc(r.display_name) : "")))
+      .addTo(map);
+    setSearchOpen(false, false); // panel zwija się, pinezka zostaje
+    var t = r.addresstype || r.type || "";
+    var areaTypes = ["country", "state", "region", "county", "city", "town",
+                     "village", "suburb", "neighbourhood", "municipality",
+                     "administrative"];
+    var bb = r.boundingbox;
+    if (bb && bb.length === 4 && areaTypes.indexOf(t) !== -1) {
+      map.fitBounds([[parseFloat(bb[2]), parseFloat(bb[0])],
+                     [parseFloat(bb[3]), parseFloat(bb[1])]],
+                    { padding: { top: 90, bottom: 50, left: 40, right: 40 },
+                      maxZoom: 14, duration: 1200 });
+    } else {
+      var zoom = (t === "road" || t === "street") ? 16 :
+        (t === "house" || t === "building") ? 17 : 15;
+      map.flyTo({ center: [lon, lat], zoom: zoom, duration: 1200 });
+    }
+    searchPin.togglePopup();
+  }
+  function renderSearchResults(list) {
+    searchResults.innerHTML = "";
+    list.forEach(function (r) {
+      var name = r.name || (r.display_name || "").split(",")[0] || "Miejsce";
+      var typeLabel = PLACE_TYPES[r.addresstype] || PLACE_TYPES[r.type] || "";
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "search-result";
+      btn.innerHTML = "<b>" + tic("pin") + esc(name) + "</b><span>" +
+        esc(r.display_name || "") + (typeLabel ? " · " + esc(typeLabel) : "") +
+        "</span>";
+      btn.addEventListener("click", function () { goToPlace(r); });
+      searchResults.appendChild(btn);
+    });
+  }
+  function doSearch(q) {
+    if (searchBusy) return;
+    searchBusy = true;
+    lastSearchAt = Date.now();
+    clearSearchPin();
+    searchResults.innerHTML = "";
+    showSearchMsg("");
+    searchGo.disabled = true;
+    searchGo.textContent = "Szukam…";
+    var url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5" +
+      "&accept-language=pl&q=" + encodeURIComponent(q);
+    getJSON(url, function (d) {
+      searchBusy = false;
+      searchGo.disabled = false;
+      searchGo.textContent = "Szukaj";
+      if (!Array.isArray(d)) {
+        showSearchMsg("Nie udało się połączyć z wyszukiwarką. Sprawdź internet i spróbuj jeszcze raz.");
+      } else if (!d.length) {
+        showSearchMsg("Nie znaleziono miejsca: „" + q + "”. Spróbuj innej nazwy.");
+      } else {
+        renderSearchResults(d);
+      }
+    });
+  }
+  document.getElementById("search-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var q = searchInput.value.trim();
+    if (!q) { showSearchMsg("Wpisz nazwę miejsca, np. Bielsko-Biała."); return; }
+    if (searchBusy) return;
+    // limit Nominatim: maks. 1 zapytanie na sekundę
+    var wait = 1100 - (Date.now() - lastSearchAt);
+    if (wait > 0) {
+      showSearchMsg("Chwila…");
+      setTimeout(function () { doSearch(q); }, wait);
+    } else {
+      doSearch(q);
+    }
+  });
+
+  // ---- SAMOLOTY (adsb.lol dla aktualnego widoku mapy, awaryjnie OpenSky) ----
+  var milHex = {}, milAt = 0;
+  // kolory cywilnych wg wysokości jak w ADS-B Exchange / tar1090, ale bez
+  // różowego na górze skali (zlewał się z czerwonym wojskowych):
+  // zieleń tylko bardzo nisko i przygaszona (Marecki 31.12.2026:
+  // „za dużo zielonego”), od ok. 3000 ft turkus, wyżej błękitne
+  // i niebieskie, wysoko fioletowe, najwyżej jasny cyjan przechodzący
+  // w biel; na ziemi szare, bez danych o wysokości bursztynowe
+  var ALT_STOPS = [
+    [0, [74, 163, 111]],      // przygaszony zielony, tylko przy ziemi
+    [3000, [0, 183, 176]],    // turkus
+    [10000, [0, 188, 212]],   // błękitny
+    [20000, [41, 98, 255]],   // niebieski
+    [30000, [170, 0, 255]],   // fioletowy
+    [40000, [178, 240, 255]]  // jasny cyjan (prawie biały)
+  ];
+  function altitudeColor(alt) {
+    if (alt === "ground") return "#9e9e9e";
+    if (alt == null || isNaN(alt)) return "#e8a33d";
+    var ft = Math.max(0, alt);
+    for (var i = 1; i < ALT_STOPS.length; i++) {
+      if (ft <= ALT_STOPS[i][0]) {
+        var a = ALT_STOPS[i - 1], b = ALT_STOPS[i];
+        var t = (ft - a[0]) / (b[0] - a[0]);
+        var rgb = a[1].map(function (v, j) {
+          return Math.round(v + (b[1][j] - v) * t);
+        });
+        return "rgb(" + rgb.join(",") + ")";
+      }
+    }
+    return "rgb(178,240,255)";
+  }
+  // rodzaj statku powietrznego do ikony: helikopter / awionetka / samolot.
+  // Źródło: pole t (typ ICAO) z adsb.lol oraz kategoria emitera ADS-B
+  // (A7 = śmigłowiec, B4 = ultralekki, B1 = szybowiec). desc adsb.lol
+  // nie zwraca (sprawdzone na żywym API), więc go nie używamy. Typ
+  // nieznany = zwykła ikona samolotu; nie zgadujemy z prędkości ani
+  // wysokości. Większe turbopropy i maszyny kabinowe (C208 Caravan,
+  // PC-12, TBM, PA-46) zostają przy zwykłej ikonie — awionetka to mały
+  // samolot tłokowy, ultralekki albo szybowiec. Reguły „nisko i wolno
+  // = awionetka” celowo NIE ma: na żywym API 31.12.2026 łapałaby
+  // lądujące E190/A320/A21N oraz PC-24 kołujący na ziemi z 33 kt.
+  var HELI_TYPES = {};
+  ("EC20 EC25 EC30 EC35 EC45 EC55 EC65 EC75 AS32 AS50 AS55 AS65 ALO2 ALO3 " +
+   "LAMA GAZL PUMA A109 A119 A139 A149 A169 A189 EH10 B06 B212 B214 B222 " +
+   "B230 B407 B412 B427 B429 B430 B47G B505 BK17 CABR EN28 EN48 EXPL GYRO " +
+   "H47 H53 H60 H64 H160 H175 H215 H225 KMAX LYNX MD52 MD60 MI2 MI8 MI17 " +
+   "MI24 MI26 MI28 MI34 MI38 NH90 R22 R44 R66 S61 S64 S70 S76 S92 SH2 " +
+   "SW4 TIGR UH1 UHEL V22 W3").split(" ").forEach(function (t) {
+    HELI_TYPES[t] = 1;
+  });
+  var GA_TYPES = {};
+  ("AA1 AA5 AC11 BE23 BE24 BE33 BE35 BE36 BE55 BE58 BE76 BE77 BL8 C120 " +
+   "C140 C150 C152 C162 C170 C172 C175 C177 C180 C182 C185 C188 C190 C195 " +
+   "C206 C207 C210 C310 C337 C82R CH7A DHC1 DIMO DISC DR40 DR43 DR44 DV20 " +
+   "E300 EV97 F8L FDCT FK9 G115 G120 GLID HR20 JAB2 JAB4 LNC2 M20P M20T " +
+   "MCR1 P06T P208 P28A P28B P28R P28T P32R P32T P92 P96 PA18 PA20 PA22 " +
+   "PA24 PA28 PA30 PA32 PA34 PA38 PA44 DA20 DA40 DA42 DA50 DA62 R90R " +
+   "RV3 RV4 RV6 RV7 RV8 RV9 RV10 RV12 RV14 SIRA SONX SR20 SR22 ST10 " +
+   "T182 T206 TAMP TB10 TB20 TB21 TB30 TRIN ULAC VELO VEZE WT9 YK18 " +
+   "YK52 Z42 Z43").split(" ").forEach(function (t) {
+    GA_TYPES[t] = 1;
+  });
+  // ultralekkie/LSA i małe tłokowce popularne w Polsce i Europie
+  // (EVSS = Evektor SportStar ze screena Mareckiego; BR23, A210, TL20,
+  // TL30, AAT3, C42, ALTO, BREZ, ECHO, GLIM, Z26 i P68 znalezione
+  // 31.12.2026 na żywym API jako nisko/wolno bez rozpoznania).
+  // AN2 (duży dwupłat transportowy) i CRES (turboprop rolniczy)
+  // celowo poza listą — zostają przy zwykłej ikonie samolotu.
+  ("A210 A211 AAT3 ALTO BR23 BREZ C42 CH60 CH70 CRUZ DHC2 ECHO EFOX " +
+   "EVSS FK12 FK14 G109 GLAS GLIM KOLB LEG2 LNC4 NG5 P68 PA31 PIVI " +
+   "SF25 STOR TB9 TL20 TL30 TWEN WILG Z26 Z142 Z242").split(" ")
+   .forEach(function (t) { GA_TYPES[t] = 1; });
+  // znane odrzutowce biznesowe i większe turbopropy/kabinowe: zwykła
+  // ikona samolotu nawet przy błędnej kategorii emitera B4/B1
+  // (PC24 ze screena Mareckiego ma kategorię A2, więc i tak dostaje
+  // ikonę samolotu; lista jest zabezpieczeniem).
+  var NOT_GA_TYPES = {};
+  ("AN2 B350 BE20 BE30 C208 C25A C25B C25C C510 C525 C56X C680 C750 " +
+   "CRES E50P E55P HA4T LJ35 LJ40 LJ45 LJ55 LJ60 LJ70 LJ75 PA46 PC12 " +
+   "PC24 PRM1 SF50 TBM7 TBM8 TBM9").split(" ").forEach(function (t) {
+    NOT_GA_TYPES[t] = 1;
+  });
+  function planeKind(p) {
+    var t = String(p.type || "").toUpperCase();
+    if (HELI_TYPES[t]) return "heli";
+    if (NOT_GA_TYPES[t]) return "plane";
+    if (p.category === "A7") return "heli";
+    if (p.category === "B4" || p.category === "B1" || GA_TYPES[t]) return "ga";
+    return "plane";
+  }
+  function planeLegend(counts) {
+    counts = counts || {};
+    function sw(color, label) {
+      return '<span class="lg-swatch" style="color:' + color + '">' +
+        tic("plane") + "</span> " + label;
+    }
+    function kind(icon, label, n) {
+      return '<span class="lg-swatch" style="color:#e8a33d">' +
+        tic(icon) + "</span> " + label +
+        (n ? " (" + n + " w widoku)" : "");
+    }
+    return "<br>Ikony: " + kind("plane", "samolot", 0) + " · " +
+      kind("heli", "helikopter", counts.heli) + " · " +
+      kind("ga-plane", "awionetka / szybowiec", counts.ga) +
+      "<br>Kolory cywilnych wg wysokości: " +
+      sw("#9e9e9e", "na ziemi") + " · " +
+      sw(altitudeColor(0), "bardzo nisko") + " · " +
+      sw(altitudeColor(5000), "ok. 1,5 km") + " · " +
+      sw(altitudeColor(10000), "ok. 3 km") + " · " +
+      sw(altitudeColor(20000), "ok. 6 km") + " · " +
+      sw(altitudeColor(30000), "ok. 9 km") + " · " +
+      sw(altitudeColor(40000), "12 km i wyżej") +
+      "<br><span class=\"lg-mil plane-mil\">" + tic("plane") +
+      "</span> czerwone z żółto-czarną obwódką = wojskowe";
+  }
+  function planeIcon(track, mil, small, alt, kind) {
+    var rot = (track == null ? 0 : track);
+    // wojskowe zawsze na czerwono, niezależnie od wysokości; to samo
+    // kryterium (p.mil z listy /v2/mil) co napis WOJSKOWY na karcie.
+    // Kształt ikony zależy od rodzaju i różni się sylwetką, nie tylko
+    // rozmiarem: odrzutowiec ma skośne skrzydła, awionetka (wybór
+    // Mareckiego nr 4 „W kółku”) mały pierścień z sylwetką prostych
+    // skrzydeł i śmigłem w środku, a helikopter wyraźnie większy
+    // pierścień tarczy wirnika z krzyżem łopat i ogonem wystającym
+    // poza pierścień, z czarną obwódką, żeby wyróżniał się w grupie
+    // i nie mylił się z awionetką w kółku.
+    var col = mil ? "#e53935" : altitudeColor(alt);
+    var base = small ? (mil ? 19 : 16) : (mil ? 25 : 22);
+    var fs = kind === "heli" ? base + 7 : base;
+    var icon = kind === "heli" ? "heli"
+      : (kind === "ga" ? "ga-plane" : "plane");
+    var el = iconEl('<div class="plane-ic' +
+      (kind === "heli" ? " plane-heli" : "") +
+      (mil ? " plane-mil" : "") +
+      '" style="font-size:' + fs + 'px;line-height:0;color:' + col +
+      ';transform:rotate(' + rot + 'deg)">' + tic(icon) + '</div>',
+      fs + 5);
+    // wojskowe na samym wierzchu, cywilne helikoptery nad resztą cywilnych
+    el.style.zIndex = mil ? "10" : (kind === "heli" ? "5" : "1");
+    return el;
+  }
+  // promień zapytania w milach morskich: od środka mapy do rogu widoku,
+  // ale co najmniej 81 nm (ok. 150 km), żeby przy przybliżeniu na miasto
+  // licznik nie pokazywał 0 tylko dlatego, że kadr mapy jest mały;
+  // maks. 250 nm (limit adsb.lol)
+  function viewRadiusNm() {
+    var c = map.getCenter(), b = map.getBounds();
+    var corner = b.getNorthEast();
+    var dLat = (corner.lat - c.lat) * Math.PI / 180;
+    var dLon = (corner.lng - c.lng) * Math.PI / 180;
+    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(c.lat * Math.PI / 180) * Math.cos(corner.lat * Math.PI / 180) *
+      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    var nm = 3440.065 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return Math.max(81, Math.min(250, Math.round(nm)));
+  }
+
+  // ---- KARTA SAMOLOTU (jak w ADS-B Exchange, po polsku) ----
+  var TYPE_NAMES = {
+    B38M:"Boeing 737 MAX 8", B39M:"Boeing 737 MAX 9", B737:"Boeing 737-700",
+    B738:"Boeing 737-800", B739:"Boeing 737-900", B736:"Boeing 737-600",
+    B744:"Boeing 747-400", B748:"Boeing 747-8", B763:"Boeing 767-300",
+    B764:"Boeing 767-400", B772:"Boeing 777-200", B773:"Boeing 777-300",
+    B77W:"Boeing 777-300ER", B778:"Boeing 777-8", B779:"Boeing 777-9",
+    B788:"Boeing 787-8 Dreamliner", B789:"Boeing 787-9 Dreamliner",
+    B78X:"Boeing 787-10 Dreamliner", B752:"Boeing 757-200", B753:"Boeing 757-300",
+    A19N:"Airbus A319neo", A20N:"Airbus A320neo", A21N:"Airbus A321neo",
+    A318:"Airbus A318", A319:"Airbus A319", A320:"Airbus A320", A321:"Airbus A321",
+    A332:"Airbus A330-200", A333:"Airbus A330-300", A338:"Airbus A330-800neo",
+    A339:"Airbus A330-900neo", A343:"Airbus A340-300", A346:"Airbus A340-600",
+    A359:"Airbus A350-900", A35K:"Airbus A350-1000", A388:"Airbus A380-800",
+    BCS1:"Airbus A220-100", BCS3:"Airbus A220-300",
+    E170:"Embraer E170", E75L:"Embraer E175", E75S:"Embraer E175",
+    E190:"Embraer E190", E195:"Embraer E195", E290:"Embraer E190-E2",
+    E295:"Embraer E195-E2", E135:"Embraer ERJ-135", E145:"Embraer ERJ-145",
+    AT43:"ATR 42", AT45:"ATR 42-500", AT72:"ATR 72", AT75:"ATR 72-500",
+    AT76:"ATR 72-600", DH8A:"De Havilland Dash 8-100", DH8B:"De Havilland Dash 8-200",
+    DH8C:"De Havilland Dash 8-300", DH8D:"De Havilland Dash 8-400",
+    CRJ2:"Bombardier CRJ200", CRJ7:"Bombardier CRJ700", CRJ9:"Bombardier CRJ900",
+    CRJX:"Bombardier CRJ1000", C25A:"Cessna Citation CJ2", C25B:"Cessna Citation CJ3",
+    C25C:"Cessna Citation CJ4", C510:"Cessna Citation Mustang", C525:"Cessna CitationJet",
+    C56X:"Cessna Citation Excel", C680:"Cessna Citation Sovereign",
+    C750:"Cessna Citation X", C172:"Cessna 172 Skyhawk", C182:"Cessna 182 Skylane",
+    C208:"Cessna 208 Caravan", PC12:"Pilatus PC-12", PC24:"Pilatus PC-24",
+    BE20:"Beechcraft King Air 200", BE30:"Beechcraft King Air 300",
+    B350:"Beechcraft King Air 350", SR22:"Cirrus SR22", DA40:"Diamond DA40",
+    DA42:"Diamond DA42", DA62:"Diamond DA62", P28A:"Piper PA-28 Cherokee",
+    PA46:"Piper PA-46 Malibu", TBM7:"Daher TBM 700", TBM8:"Daher TBM 850",
+    TBM9:"Daher TBM 900/930", GLF5:"Gulfstream V", GLF6:"Gulfstream G650",
+    GLEX:"Bombardier Global Express", GL7T:"Bombardier Global 7500",
+    CL30:"Bombardier Challenger 300", CL35:"Bombardier Challenger 350",
+    CL60:"Bombardier Challenger 600", F2TH:"Dassault Falcon 2000",
+    F7X:"Dassault Falcon 7X", F8X:"Dassault Falcon 8X", F900:"Dassault Falcon 900",
+    E55P:"Embraer Phenom 300", E50P:"Embraer Phenom 100", LJ45:"Learjet 45",
+    LJ60:"Learjet 60", H25B:"Hawker 800", JS41:"BAe Jetstream 41",
+    SF34:"Saab 340", SB20:"Saab 2000", F100:"Fokker 100", F70:"Fokker 70",
+    MD11:"McDonnell Douglas MD-11", DC10:"McDonnell Douglas DC-10",
+    A124:"Antonov An-124 Rusłan", A225:"Antonov An-225 Mrija",
+    AN12:"Antonov An-12", AN26:"Antonov An-26", IL76:"Iliuszyn Ił-76",
+    C130:"Lockheed C-130 Hercules", C30J:"Lockheed C-130J Super Hercules",
+    C17:"Boeing C-17 Globemaster III", C5M:"Lockheed C-5M Super Galaxy",
+    K35R:"Boeing KC-135 Stratotanker", KC46:"Boeing KC-46 Pegasus",
+    A400:"Airbus A400M Atlas", E3TF:"Boeing E-3 Sentry (AWACS)",
+    E3CF:"Boeing E-3 Sentry (AWACS)", P8:"Boeing P-8 Poseidon",
+    R135:"Boeing RC-135", U2:"Lockheed U-2", B52:"Boeing B-52 Stratofortress",
+    B1:"Rockwell B-1 Lancer", B2:"Northrop B-2 Spirit", F16:"F-16 Fighting Falcon",
+    F15:"F-15 Eagle", F18:"F/A-18 Hornet", F35:"F-35 Lightning II",
+    EUFI:"Eurofighter Typhoon", RFAL:"Dassault Rafale", GRIP:"Saab JAS 39 Gripen",
+    TORN:"Panavia Tornado", A10:"A-10 Thunderbolt II", AV8B:"AV-8B Harrier II",
+    C295:"Airbus C295", C27J:"Leonardo C-27J Spartan", CN35:"CASA CN-235",
+    M28:"PZL M28 Skytruck", SU22:"Suchoj Su-22", MIG29:"MiG-29",
+    H60:"Sikorsky UH-60 Black Hawk", S70:"Sikorsky S-70", H47:"Boeing CH-47 Chinook",
+    H53:"Sikorsky CH-53", V22:"Bell Boeing V-22 Osprey", EC35:"Airbus H135",
+    EC45:"Airbus H145", H160:"Airbus Helicopters H160", A139:"Leonardo AW139",
+    A169:"Leonardo AW169", A189:"Leonardo AW189", S92:"Sikorsky S-92",
+    B06:"Bell 206 JetRanger", B407:"Bell 407", B412:"Bell 412",
+    R44:"Robinson R44", R66:"Robinson R66", AS50:"Airbus H125",
+    EC30:"Airbus H130", EC55:"Airbus H155", MI8:"Mil Mi-8", MI17:"Mil Mi-17",
+    MI24:"Mil Mi-24", W3:"PZL W-3 Sokół", SW4:"PZL SW-4 Puszczyk",
+    GLID:"Szybowiec", BALL:"Balon", ULAC:"Ultralekki", GYRO:"Wiatrakowiec",
+    C150:"Cessna 150", C152:"Cessna 152", DV20:"Diamond DV20 Katana",
+    P208:"Tecnam P2008", WT9:"Aerospool WT9 Dynamic",
+    DR40:"Robin DR400", DIMO:"Diamond HK36 Super Dimona",
+    GAZL:"Aérospatiale Gazelle", R22:"Robinson R22", EC30:"Airbus H130",
+    P8:"Boeing P-8 Poseidon", BE40:"Beechcraft 400", PRM1:"Beechcraft Premier I",
+    EVSS:"Evektor SportStar", EV97:"Evektor EuroStar", BR23:"BRM Aero Bristell B23",
+    NG5:"BRM Aero Bristell NG5", TL20:"TL Ultralight TL-2000 Sting",
+    TL30:"TL Ultralight TL-3000 Sirius", A210:"Aquila A210", AAT3:"Aero AT-3",
+    C42:"Ikarus C42", ECHO:"Tecnam P92 Echo", ALTO:"Direct Fly Alto",
+    BREZ:"Aerostyle Breezer", TWEN:"Tecnam P2010", SIRA:"Tecnam P2002 Sierra",
+    P68:"Partenavia P.68", WILG:"PZL-104 Wilga", Z26:"Zlín Z-26 Trener",
+    SF25:"Scheibe SF 25 Falke", GLIM:"Motoszybowiec", CRUZ:"CSA SportCruiser",
+    PIVI:"Pipistrel Virus", FK14:"FK-Lightplanes FK14 Polaris",
+    EFOX:"Aeropro Eurofox", STOR:"Fly Synthesis Storch", HA4T:"HondaJet",
+    SF50:"Cirrus Vision Jet", AN2:"Antonow An-2", H269:"Schweizer 300",
+    SD4:"Viper SD-4", FAET:"Atec 321 Faeta", SHRK:"Shark.Aero Shark",
+    P28B:"Piper PA-28 Cherokee"
+  };
+  var AIRLINES = {
+    LOT:"LOT Polish Airlines", RYR:"Ryanair", WZZ:"Wizz Air", DLH:"Lufthansa",
+    EWG:"Eurowings", BAW:"British Airways", EZY:"easyJet", EJU:"easyJet Europe",
+    AFR:"Air France", KLM:"KLM", SAS:"SAS Scandinavian Airlines", FIN:"Finnair",
+    SWR:"SWISS", AUA:"Austrian Airlines", CSA:"Czech Airlines", TVS:"Smartwings",
+    ENT:"Enter Air", EXS:"Jet2", TOM:"TUI Airways", TUI:"TUIfly", CFG:"Condor",
+    VLG:"Vueling", IBE:"Iberia", TAP:"TAP Air Portugal", AZA:"ITA Airways",
+    ITY:"ITA Airways", THY:"Turkish Airlines", PGT:"Pegasus Airlines",
+    SXS:"SunExpress", AEE:"Aegean Airlines", ROT:"TAROM", LZB:"Bulgaria Air",
+    CTN:"Croatia Airlines", ADR:"Air Serbia", ASL:"Air Serbia",
+    NAX:"Norwegian", IBK:"Norwegian", NOZ:"Norwegian", ICE:"Icelandair",
+    EIN:"Aer Lingus", BEL:"Brussels Airlines", LOT:"LOT Polish Airlines",
+    ETD:"Etihad Airways", UAE:"Emirates", QTR:"Qatar Airways",
+    AAL:"American Airlines", DAL:"Delta Air Lines", UAL:"United Airlines",
+    ACA:"Air Canada", AFL:"Aeroflot", SBI:"S7 Airlines", PBD:"Pobeda",
+    AUI:"Ukraine International", BTI:"airBaltic", FDX:"FedEx", UPS:"UPS Airlines",
+    DHK:"DHL Air", BCS:"DHL Air", BOX:"AeroLogic", CLX:"Cargolux",
+    GTI:"Atlas Air", CKS:"Kalitta Air", ABX:"ABX Air", SWN:"West Atlantic",
+    PLF:"Siły Powietrzne RP", PLM:"Siły Powietrzne RP", RCH:"US Air Force (transport)",
+    SAM:"US Air Force", CNV:"US Navy", VV:"US Navy", RRR:"RAF (Wielka Brytania)",
+    GAF:"Luftwaffe (Niemcy)", FAF:"Armée de l'Air (Francja)",
+    IAM:"Aeronautica Militare (Włochy)", AME:"Ejército del Aire (Hiszpania)",
+    NAF:"US Navy", HKY:"US Air Force", PAT:"US Army", EVAC:"Lot medyczny",
+    LIF:"Lot medyczny / ratunkowy", HEMS:"Śmigłowiec ratunkowy",
+    BZZ:"—", ELY:"El Al", MSR:"EgyptAir", RAM:"Royal Air Maroc",
+    CCA:"Air China", CSN:"China Southern", CES:"China Eastern",
+    ANA:"All Nippon Airways", JAL:"Japan Airlines", KAL:"Korean Air",
+    AAR:"Asiana Airlines", SIA:"Singapore Airlines", CPA:"Cathay Pacific",
+    QFA:"Qantas", ANZ:"Air New Zealand", ETH:"Ethiopian Airlines",
+    KQA:"Kenya Airways", SAA:"South African Airways", GFA:"Gulf Air",
+    OMA:"Oman Air", SVA:"Saudia", FDB:"flydubai", ABY:"Air Arabia",
+    WMT:"Wizz Air Malta", MLT:"Malta Air", LDM:"Lauda Europe",
+    SP:"—", SRN:"SprintAir", SRK:"SkyUp Airlines", OTL:"South Airlines"
+  };
+  function airlineOf(flight) {
+    var m = /^([A-Z]{3})/.exec(flight || "");
+    if (!m) return "";
+    var name = AIRLINES[m[1]];
+    return (name && name !== "—") ? name : "";
+  }
+  var planeCard = document.getElementById("plane-card");
+  var selectedHex = null, photoCache = {}, lastPlane = null;
+  document.getElementById("plane-close").addEventListener("click", function () {
+    planeCard.hidden = true;
+    selectedHex = null;
+    syncMenuBtn();
+  });
+  function fmtNum(n) {
+    return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  }
+  function cell(k, v, u) {
+    return '<div class="pcell"><div class="k">' + k + '</div><div class="v">' +
+      v + (u ? ' <span class="u">' + u + '</span>' : '') + '</div></div>';
+  }
+  function renderPlaneCard(p) {
+    lastPlane = p;
+    var mil = !!p.mil;
+    document.getElementById("plane-title").innerHTML =
+      tic("plane") + esc(p.flight || p.reg || p.hex || "Samolot") +
+      (mil ? ' <span id="plane-mil">WOJSKOWY</span>' : '');
+    var sub = [];
+    if (p.reg) sub.push(esc(p.reg));
+    if (p.type) sub.push(esc(TYPE_NAMES[p.type] || p.type) +
+      (TYPE_NAMES[p.type] ? " (" + esc(p.type) + ")" : ""));
+    var air = p.operator || airlineOf(p.flight);
+    if (air) sub.push(esc(air));
+    if (p.hex) sub.push("hex " + esc(String(p.hex).toUpperCase()));
+    document.getElementById("plane-sub").innerHTML = sub.join(" · ");
+
+    var alt, altU = "";
+    if (p.alt == null) alt = "—";
+    else if (p.alt === "ground") alt = "na ziemi";
+    else { alt = fmtNum(p.alt); altU = "ft · " + fmtNum(p.alt * 0.3048) + " m"; }
+    var spd, spdU;
+    if (p.gs == null) { spd = "—"; spdU = ""; }
+    else if (settings.speedUnits === "kmh") {
+      spd = fmtNum(p.gs * 1.852); spdU = "km/h";
+    } else {
+      spd = fmtNum(p.gs); spdU = "kt · " + fmtNum(p.gs * 1.852) + " km/h";
+    }
+    var vr, vrU = "";
+    if (p.vrate == null) vr = "—";
+    else {
+      var arrow = p.vrate > 64 ? tic("arrow-up") + " " : (p.vrate < -64 ? tic("arrow-down") + " " : tic("minus") + " ");
+      vr = arrow + (p.vrate > 0 ? "+" : "") + fmtNum(p.vrate);
+      vrU = "ft/min · " + (p.vrate > 0 ? "+" : "") +
+        (p.vrate * 0.00508).toFixed(1).replace(".", ",") + " m/s";
+    }
+    var track = p.track == null ? "—" : Math.round(p.track) + "°";
+    document.getElementById("plane-grid").innerHTML =
+      cell("WYSOKOŚĆ", alt, altU) +
+      cell("PRĘDKOŚĆ", spd, spdU) +
+      cell("WZNOSZENIE / OPADANIE", vr, vrU) +
+      cell("KURS", track, "") +
+      cell("SQUAWK", p.squawk ? esc(p.squawk) : "—", "") +
+      cell("ŹRÓDŁO", esc(p.source || "ADS-B"), "");
+    planeCard.hidden = false;
+    syncMenuBtn();
+  }
+  // Zdjęcie maszyny: najpierw planespotters.net po hex, potem po
+  // rejestracji (małe maszyny często mają zdjęcie tylko pod
+  // rejestracją — na żywych danych 31.12.2026 hex dawał zdjęcie
+  // 22/42 awionetek, rejestracja dokładała kolejne 5). Gdy zdjęcia
+  // konkretnej maszyny nie ma, zdjęcie poglądowe typu z Wikipedii
+  // (miniatura artykułu o typie, autor i licencja z Wikimedia
+  // Commons), wyraźnie podpisane jako poglądowe.
+  var typePhotoCache = {};
+  function planePhotoHtml(ph) {
+    var src = ph && ((ph.thumbnail_large && ph.thumbnail_large.src) ||
+                      (ph.thumbnail && ph.thumbnail.src));
+    if (!src) return "";
+    return '<img src="' + esc(src) + '" alt="Zdjęcie samolotu">' +
+      '<div class="cap">Zdjęcie © ' + esc(ph.photographer || "planespotters.net") +
+      (ph.link ? ' · <a href="' + esc(ph.link) + '">planespotters.net</a>' : "") +
+      '</div>';
+  }
+  function loadTypePhoto(p, done) {
+    var name = TYPE_NAMES[p.type];
+    var wiki = { GYRO: "Autogyro", BALL: "Hot air balloon" }[p.type] || name;
+    if (!name || p.type === "GLID" || p.type === "ULAC" || p.type === "GLIM") {
+      return done("");
+    }
+    if (typePhotoCache[p.type] !== undefined) return done(typePhotoCache[p.type]);
+    var url = "https://en.wikipedia.org/w/api.php?action=query&format=json" +
+      "&prop=pageimages&piprop=thumbnail%7Cname&pithumbsize=640&redirects=1" +
+      "&titles=" + encodeURIComponent(wiki);
+    getJSON(url, function (d) {
+      var pages = d && d.query && d.query.pages
+        ? Object.keys(d.query.pages).map(function (k) { return d.query.pages[k]; })
+        : [];
+      var pg = pages[0] || {};
+      var thumb = pg.thumbnail && pg.thumbnail.source;
+      if (!thumb) { typePhotoCache[p.type] = ""; return done(""); }
+      var finish = function (credit) {
+        var html = '<img src="' + esc(thumb) + '" alt="Zdjęcie poglądowe typu">' +
+          '<div class="cap">Zdjęcie poglądowe typu ' + esc(name) +
+          (credit ? " · " + credit : "") + '</div>';
+        typePhotoCache[p.type] = html;
+        done(html);
+      };
+      if (!pg.pageimage) return finish("Wikipedia");
+      var curl = "https://commons.wikimedia.org/w/api.php?action=query&format=json" +
+        "&prop=imageinfo&iiprop=extmetadata&titles=" +
+        encodeURIComponent("File:" + pg.pageimage);
+      getJSON(curl, function (cd) {
+        var cpages = cd && cd.query && cd.query.pages
+          ? Object.keys(cd.query.pages).map(function (k) { return cd.query.pages[k]; })
+          : [];
+        var ii = cpages[0] && cpages[0].imageinfo && cpages[0].imageinfo[0];
+        var em = (ii && ii.extmetadata) || {};
+        var artist = stripTags(em.Artist && em.Artist.value);
+        var lic = stripTags(em.LicenseShortName && em.LicenseShortName.value);
+        finish((artist ? "© " + esc(artist) : "Wikimedia Commons") +
+          (lic ? " · " + esc(lic) : ""));
+      });
+    });
+  }
+  function loadPlanePhoto(p) {
+    var box = document.getElementById("plane-photo");
+    var key = (p.hex || p.reg || "").toLowerCase();
+    if (!key) { box.innerHTML = ""; return; }
+    if (photoCache[key] !== undefined) {
+      box.innerHTML = photoCache[key] || "";
+      return;
+    }
+    box.innerHTML = "";
+    var finish = function (html) {
+      photoCache[key] = html;
+      if (selectedHex === p.hex) box.innerHTML = html;
+    };
+    var tryType = function () { loadTypePhoto(p, finish); };
+    var tryReg = function () {
+      var reg = String(p.reg || "").replace(/\s+/g, "");
+      if (!reg) return tryType();
+      getJSON("https://api.planespotters.net/pub/photos/reg/" +
+        encodeURIComponent(reg), function (d) {
+        var html = planePhotoHtml(d && d.photos && d.photos[0]);
+        if (html) finish(html); else tryType();
+      });
+    };
+    if (!p.hex) return tryReg();
+    getJSON("https://api.planespotters.net/pub/photos/hex/" +
+      encodeURIComponent(p.hex), function (d) {
+      var html = planePhotoHtml(d && d.photos && d.photos[0]);
+      if (html) finish(html); else tryReg();
+    });
+  }
+  function openPlaneCard(p) {
+    if (window.__closeShipCard) window.__closeShipCard();
+    selectedHex = p.hex || null;
+    renderPlaneCard(p);
+    loadPlanePhoto(p);
+  }
+
+  var PLANE_MARKER_LIMIT = 1500;
+  var lastPlaneList = null, lastPlaneAt = 0;
+  function drawPlanes(list) {
+    clearLayer("planes");
+    if (!state.planes) {
+      document.getElementById("n-planes").textContent = "";
+      return { shown: 0, total: 0, mil: 0, milTotal: 0, heli: 0, ga: 0,
+               drawn: 0, capped: false };
+    }
+    var b = map.getBounds(), shown = 0, total = 0, milShown = 0, milTotal = 0,
+        heliShown = 0, gaShown = 0;
+    list.forEach(function (p) {
+      if (p.lat == null || p.lon == null) return;
+      total++;
+      p.mil = !!milHex[p.hex];
+      p.kind = planeKind(p);
+      if (p.mil) milTotal++;
+      if (p.lat >= b.getSouth() && p.lat <= b.getNorth() &&
+          p.lon >= b.getWest() && p.lon <= b.getEast()) {
+        shown++;
+        if (p.mil) milShown++;
+        if (p.kind === "heli") heliShown++;
+        else if (p.kind === "ga") gaShown++;
+      }
+    });
+    // limit markerów dla wydajności: wojskowe rysujemy zawsze wszystkie,
+    // cywilne przy nadmiarze próbkujemy równomiernie po obszarze (sortowanie
+    // po długości geograficznej + co N-ty), żeby brzegi widoku nie były puste
+    var draw = list.filter(function (p) { return p.lat != null && p.lon != null; });
+    var capped = draw.length > PLANE_MARKER_LIMIT;
+    if (capped) {
+      var mils = draw.filter(function (p) { return p.mil; });
+      var civs = draw.filter(function (p) { return !p.mil; })
+        .sort(function (a, c) { return (a.lon - c.lon) || (a.lat - c.lat); });
+      var room = Math.max(0, PLANE_MARKER_LIMIT - mils.length);
+      var picked = [];
+      if (room > 0 && civs.length) {
+        var step = civs.length / room;
+        for (var i = 0; i < room; i++) picked.push(civs[Math.floor(i * step)]);
+      }
+      draw = picked.concat(mils);
+    }
+    // kolejność rysowania: cywilne samoloty/awionetki, potem cywilne
+    // helikoptery, na końcu wojskowe (na wierzchu);
+    // przy dużej liczbie ikony są mniejsze, jak w ADS-B Exchange
+    var small = draw.length > 500;
+    function drawRank(p) { return p.mil ? 2 : (p.kind === "heli" ? 1 : 0); }
+    draw.sort(function (a, c) { return drawRank(a) - drawRank(c); });
+    draw.forEach(function (p) {
+      var el = planeIcon(p.track, p.mil, small, p.alt, p.kind);
+      el.title = p.flight || p.hex || "Samolot";
+      (function (plane) {
+        el.addEventListener("click", function (e) {
+          e.stopPropagation();
+          openPlaneCard(plane);
+        });
+      })(p);
+      addMarker("planes", [p.lon, p.lat], el, null);
+      if (selectedHex && p.hex === selectedHex && !planeCard.hidden) {
+        renderPlaneCard(p); // karta odświeża się razem z danymi
+      }
+    });
+    // licznik na pigułce = prawdziwa liczba samolotów w widoku mapy
+    document.getElementById("n-planes").textContent = "(" + shown + ")";
+    return { shown: shown, total: total, mil: milShown, milTotal: milTotal,
+             heli: heliShown, ga: gaShown,
+             drawn: draw.length, capped: capped };
+  }
+  function planeStatus(counts, info, extra) {
+    info = info || {};
+    var head;
+    if (!counts.total) {
+      head = tic("plane") + " Samolotów w widoku: <b>0</b> — warstwa jest " +
+        "włączona, ale źródło nie widzi teraz samolotów w tym obszarze";
+    } else {
+      head = tic("plane") + " Samolotów w widoku: <b>" + counts.shown +
+        "</b>; pobrano łącznie: " + counts.total +
+        "; wojskowych w widoku: <b>" + counts.mil + "</b>" +
+        (counts.milTotal !== counts.mil
+          ? " (łącznie " + counts.milTotal + ")" : "") +
+        planeLegend(counts);
+    }
+    if (counts.capped) {
+      head += "<br>Na mapie rysuję " + counts.drawn + " z " + counts.total +
+        " samolotów (limit wydajności); wojskowe są wszystkie.";
+    }
+    if (info.partial) {
+      head += "<br>Widok jest większy niż zasięg siatki zapytań — przy " +
+        "brzegach i w rogach mogą brakować samoloty. Przybliż mapę, " +
+        "żeby zobaczyć wszystkie.";
+    }
+    if (info.failed) {
+      head += "<br>Nie pobrała się część obszaru (" + info.failed + " z " +
+        info.points + " zapytań) — pokazuję resztę" +
+        (info.fromCache ? " i ostatnie dane z pamięci" : "") + ".";
+    }
+    if (info.points > 1 && info.refreshSec) {
+      head += "<br>Odświeżanie co ok. " + info.refreshSec + " s (siatka " +
+        info.points + " zapytań; limit źródła to 500 zapytań na dobę).";
+    }
+    return head + (extra || "");
+  }
+  // ---- siatka zapytań adsb.lol pokrywająca bieżący widok ----
+  // Jedno zapytanie adsb.lol obejmuje maks. 250 nm (ok. 463 km) wokół
+  // punktu, więc przy oddaleniu na Europę sam środek widoku dawał tylko
+  // ok. 100 samolotów w okręgu. Widok pokrywamy siatką punktów co ok.
+  // 655 km (koło 250 nm pokrywa wtedy komórkę siatki), maks. 9 punktów,
+  // żeby nie spalić limitu źródła 500 zapytań/dobę na IP.
+  function normLon(lon) {
+    while (lon > 180) lon -= 360;
+    while (lon < -180) lon += 360;
+    return lon;
+  }
+  function planeGrid() {
+    var b = map.getBounds(), c = map.getCenter();
+    var south = Math.max(-85, b.getSouth()), north = Math.min(85, b.getNorth());
+    var west = b.getWest(), east = b.getEast();
+    if (east - west > 360) { west = c.lng - 180; east = c.lng + 180; }
+    var cosLat = Math.max(0.2, Math.cos(c.lat * Math.PI / 180));
+    var widthKm = (east - west) * 111 * cosLat;
+    var heightKm = (north - south) * 111;
+    var halfDiagKm = Math.sqrt(widthKm * widthKm + heightKm * heightKm) / 2;
+    if (halfDiagKm <= 463) {
+      var r0 = viewRadiusNm();
+      var p0 = { lat: c.lat, lon: normLon(c.lng), r: r0 };
+      p0.key = p0.lat.toFixed(2) + "," + p0.lon.toFixed(2) + "," + r0;
+      return { points: [p0], partial: false, key: p0.key };
+    }
+    var nx = Math.max(1, Math.ceil(widthKm / 655));
+    var ny = Math.max(1, Math.ceil(heightKm / 655));
+    while (nx * ny > 9) {
+      if (nx >= ny && nx > 1) nx--;
+      else if (ny > 1) ny--;
+      else break;
+    }
+    var cellWKm = widthKm / nx, cellHKm = heightKm / ny;
+    var needNm = Math.ceil(Math.sqrt(
+      Math.pow(cellWKm / 2, 2) + Math.pow(cellHKm / 2, 2)) / 1.852);
+    var r = Math.max(81, Math.min(250, needNm));
+    var points = [];
+    for (var iy = 0; iy < ny; iy++) {
+      for (var ix = 0; ix < nx; ix++) {
+        var lat = south + (iy + 0.5) * (north - south) / ny;
+        var lon = normLon(west + (ix + 0.5) * (east - west) / nx);
+        lat = Math.max(-85, Math.min(85, lat));
+        points.push({ lat: lat, lon: lon, r: r,
+          key: lat.toFixed(2) + "," + lon.toFixed(2) + "," + r });
+      }
+    }
+    return { points: points, partial: needNm > 250,
+             key: points.map(function (p) { return p.key; }).join(";") };
+  }
+  // przy siatce odświeżamy rzadziej, proporcjonalnie do liczby zapytań,
+  // żeby zmieścić się w limicie 500 zapytań/dobę źródła
+  function planeRefreshSecFor(nPoints) {
+    if (nPoints <= 1) return settings.planeRefreshSec;
+    return Math.max(settings.planeRefreshSec, nPoints * 20);
+  }
+  var planesBusy = false, planesPending = false, planeGen = 0;
+  var planesLastBatchAt = 0, planesLastKey = "", planesLastPoints = 1;
+  var planePointCache = {}, planesRetryTimer = null;
+  function mapAdsbPlane(a) {
+    return { hex: a.hex, flight: (a.flight || "").trim(), lat: a.lat, lon: a.lon,
+             alt: a.alt_baro, gs: a.gs, track: a.track, type: a.t, reg: a.r,
+             squawk: a.squawk, category: a.category, source: "ADS-B",
+             operator: a.ownOp || "",
+             seenPos: a.seen_pos == null ? 999 : a.seen_pos,
+             vrate: a.baro_rate != null ? a.baro_rate : a.geom_rate };
+  }
+  function loadPlanes(force) {
+    if (!state.planes) return;
+    if (planesBusy) { planesPending = true; return; }
+    var grid = planeGrid();
+    var now = Date.now();
+    var refreshMs = planeRefreshSecFor(planesLastPoints) * 1000;
+    // timer woła co ustawiony interwał, ale siatkę odświeżamy rzadziej;
+    // ten sam widok przed czasem pomijamy, nowy widok pobieramy od razu
+    // (najwcześniej 12 s po poprzedniej paczce zapytań)
+    if (planesLastBatchAt && grid.key === planesLastKey &&
+        now - planesLastBatchAt < Math.max(12000, refreshMs)) return;
+    if (planesLastBatchAt && now - planesLastBatchAt < 12000) {
+      if (!planesRetryTimer) {
+        planesRetryTimer = setTimeout(function () {
+          planesRetryTimer = null; loadPlanes(false);
+        }, 12000 - (now - planesLastBatchAt) + 100);
+      }
+      return;
+    }
+    planesBusy = true;
+    planesLastBatchAt = now;
+    planesLastKey = grid.key;
+    planesLastPoints = grid.points.length;
+    var gen = planeGen;
+    function finish() {
+      planesBusy = false;
+      if (planesPending && state.planes) {
+        planesPending = false;
+        loadPlanes(false);
+      }
+    }
+    function fetchGrid() {
+      if (gen !== planeGen || !state.planes) { finish(); return; }
+      var results = new Array(grid.points.length);
+      var idx = 0, running = 0, doneCount = 0;
+      function pump() {
+        while (running < 3 && idx < grid.points.length) {
+          (function (i) {
+            var pt = grid.points[i];
+            var cached = planePointCache[pt.key];
+            if (!force && cached && Date.now() - cached.at < 60000) {
+              results[i] = { list: cached.list, fromCache: true };
+              doneCount++;
+              return;
+            }
+            running++;
+            var url = "https://api.adsb.lol/v2/lat/" + pt.lat.toFixed(2) +
+              "/lon/" + pt.lon.toFixed(2) + "/dist/" + pt.r;
+            getJSON(url, function (d, status, retrySec) {
+              running--; doneCount++;
+              if (d && Array.isArray(d.ac)) {
+                var list = d.ac.map(mapAdsbPlane);
+                planePointCache[pt.key] = { at: Date.now(), list: list };
+                results[i] = { list: list };
+              } else if (cached) {
+                results[i] = { list: cached.list, fromCache: true,
+                               failed: true, status: status, retrySec: retrySec };
+              } else {
+                results[i] = { list: null, failed: true,
+                               status: status, retrySec: retrySec };
+              }
+              if (doneCount >= grid.points.length) merge();
+              else pump();
+            });
+          })(idx++);
+        }
+        if (doneCount >= grid.points.length) merge();
+      }
+      var merged = false;
+      function merge() {
+        if (merged) return;
+        merged = true;
+        if (gen !== planeGen || !state.planes) { finish(); return; }
+        var byHex = {}, failed = 0, fromCache = 0, okCount = 0;
+        var rateLimited = false, retrySec = 0;
+        results.forEach(function (res) {
+          if (!res) return;
+          if (res.failed) {
+            failed++;
+            if (res.status === 429) {
+              rateLimited = true;
+              retrySec = Math.max(retrySec, res.retrySec || 0);
+            }
+          }
+          if (res.fromCache) fromCache++;
+          if (res.list) {
+            okCount++;
+            res.list.forEach(function (p) {
+              var k = p.hex || (p.lat + "," + p.lon + "," + p.flight);
+              if (!byHex[k] || p.seenPos < byHex[k].seenPos) byHex[k] = p;
+            });
+          }
+        });
+        if (okCount > 0) {
+          var list = Object.keys(byHex).map(function (k) { return byHex[k]; });
+          lastPlaneList = list; lastPlaneAt = Date.now();
+          var counts = drawPlanes(list);
+          if (state.planes) {
+            setMsg("planes", planeStatus(counts, {
+              points: grid.points.length, partial: grid.partial,
+              failed: failed, fromCache: fromCache,
+              refreshSec: planeRefreshSecFor(grid.points.length)
+            }, rateLimited
+              ? "<br><span class='err'>Źródło ograniczyło zapytania (limit) — część obszaru pokazuje ostatnie dane.</span>"
+              : ""));
+          }
+          finish();
+        } else if (rateLimited && lastPlaneList) {
+          // limit źródła: zostawiamy ostatnie markery, mówimy o tym wprost
+          var t = new Date(lastPlaneAt);
+          var hh = ("0" + t.getHours()).slice(-2) + ":" +
+                   ("0" + t.getMinutes()).slice(-2);
+          if (state.planes) {
+            setMsg("planes", "<span class='err'>" + tic("plane") +
+              " Źródło ograniczyło zapytania (limit 500 na dobę) — " +
+              "pokazuję ostatnie dane z " + hh + "." +
+              (retrySec ? " Spróbuj ponownie za ok. " +
+                Math.ceil(retrySec / 60) + " min." : "") + "</span>");
+          }
+          finish();
+        } else {
+          loadPlanesOpenSky(grid, gen, finish);
+        }
+      }
+      pump();
+    }
+    // lista wojskowych zmienia się powoli — pobieramy co 5 minut,
+    // bo każde zapytanie liczy się do limitu źródła
+    if (now - milAt > 300000) {
+      getJSON("https://api.adsb.lol/v2/mil", function (mil) {
+        if (mil && mil.ac) {
+          milAt = Date.now();
+          milHex = {};
+          mil.ac.forEach(function (a) { milHex[a.hex] = 1; });
+        } else {
+          milAt = Date.now() - 240000; // ponów za minutę, nie co odświeżenie
+        }
+        fetchGrid();
+      });
+    } else {
+      fetchGrid();
+    }
+  }
+  function loadPlanesOpenSky(grid, gen, finish) {
+    // źródło zapasowe pytamy o cały widok mapy jednym zapytaniem o prostokąt
+    // (przy małym widoku prostokąt poszerzamy do ok. 150 km wokół środka)
+    var b = map.getBounds(), c = map.getCenter();
+    var dLat = 81 * 1.852 / 111;
+    var dLon = dLat / Math.max(0.25, Math.cos(c.lat * Math.PI / 180));
+    var lamin = Math.max(-90, Math.min(b.getSouth(), c.lat - dLat));
+    var lamax = Math.min(90, Math.max(b.getNorth(), c.lat + dLat));
+    var lomin = Math.max(-180, Math.min(b.getWest(), c.lng - dLon));
+    var lomax = Math.min(180, Math.max(b.getEast(), c.lng + dLon));
+    var url = "https://opensky-network.org/api/states/all?lamin=" +
+      lamin.toFixed(2) + "&lomin=" + lomin.toFixed(2) +
+      "&lamax=" + lamax.toFixed(2) + "&lomax=" + lomax.toFixed(2);
+    getJSON(url, function (d) {
+      if (gen !== planeGen || !state.planes) { finish(); return; }
+      if (d && Array.isArray(d.states)) {
+        var list = d.states.map(function (s) {
+          return { hex: s[0], flight: (s[1] || "").trim(), lat: s[6], lon: s[5],
+                   alt: s[7] == null ? null : Math.round(s[7] / 0.3048),
+                   gs: s[9] == null ? null : s[9] / 0.514444, track: s[10],
+                   squawk: s[14], source: "OpenSky", seenPos: 0,
+                   vrate: s[11] == null ? null : Math.round(s[11] / 0.00508) };
+        }).filter(function (p) { return p.lat != null && p.lon != null; });
+        lastPlaneList = list; lastPlaneAt = Date.now();
+        var counts = drawPlanes(list);
+        if (state.planes) {
+          setMsg("planes", planeStatus(counts,
+            { points: 1, partial: false },
+            "<br>(źródło zapasowe OpenSky)"));
+        }
+      } else if (state.planes) {
+        setMsg("planes", "<span class='err'>" + tic("plane") + " Brak danych o samolotach — źródło chwilowo niedostępne." +
+          (lastPlaneList ? " Pokazuję ostatnie dane." : "") + "</span>");
+      }
+      finish();
+    });
+  }
+  // po przesunięciu/zoomie mapy pobierz samoloty i statki dla nowego widoku
+  var moveTimer = null;
+  map.on("moveend", function () {
+    if (moveTimer) clearTimeout(moveTimer);
+    moveTimer = setTimeout(function () { loadPlanes(false); loadShips(false); }, 1200);
+  });
+
+  // ---- STATKI (facha.dev, cały świat — dla aktualnego widoku mapy) ----
+  // API przyjmuje promień maks. 30 km i limit 20 zapytań/minutę na IP,
+  // więc widok pokrywamy siatką punktów co ok. 55 km, ale maks. 16 punktami
+  // na widok. Przy dużym oddaleniu punkty rozkładamy po całym widoku
+  // (próbkowanie), zamiast brać tylko okolice środka — inaczej przy
+  // widoku na Europę statki widać tylko w kółku wokół środka mapy.
+  // Koła 30 km nie pokryją całego morza przy oddaleniu na Europę, więc
+  // panel „i” mówi wprost, że to próbkowanie.
+  function shipPointsForView() {
+    var b = map.getBounds(), c = map.getCenter();
+    var dLat = 0.5;
+    var cosLat = Math.max(0.25, Math.cos(c.lat * Math.PI / 180));
+    var dLon = 0.5 / cosLat;
+    var halfDiag = Math.sqrt(
+      Math.pow((b.getNorth() - b.getSouth()) * 111 / 2, 2) +
+      Math.pow((b.getEast() - b.getWest()) * 111 * cosLat / 2, 2));
+    var cap = halfDiag + 60; // punkty z całego widoku, nie tylko ze środka
+    var pts = [];
+    var lat0 = Math.floor((b.getSouth() - 0.27) / dLat) * dLat;
+    var lon0 = Math.floor((b.getWest() - 0.27 / cosLat) / dLon) * dLon;
+    for (var lat = lat0; lat <= b.getNorth() + 0.27; lat += dLat) {
+      if (lat < -85 || lat > 85 || lat < b.getSouth() - 0.27) continue;
+      for (var lon = lon0; lon <= b.getEast() + 0.27 / cosLat; lon += dLon) {
+        if (lon < b.getWest() - 0.27 / cosLat) continue;
+        var dy = (lat - c.lat) * 111;
+        var dx = (lon - c.lng) * 111 * cosLat;
+        var dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist <= cap) {
+          pts.push({ lat: lat, lon: ((lon + 540) % 360) - 180, dist: dist });
+        }
+      }
+    }
+    if (!pts.length) pts = [{ lat: c.lat, lon: c.lng, dist: 0 }];
+    var limited = pts.length > 16;
+    if (limited) {
+      // zachłanne rozłożenie punktów po widoku (najdalszy od wybranych,
+      // z lekką preferencją bliżej środka), start od punktu przy środku
+      var sel = [pts.reduce(function (a, p) { return p.dist < a.dist ? p : a; })];
+      while (sel.length < 16) {
+        var best = null, bestScore = -1e18;
+        pts.forEach(function (p) {
+          if (sel.indexOf(p) !== -1) return;
+          var dMin = 1e18;
+          sel.forEach(function (s) {
+            var d = Math.sqrt(Math.pow((p.lat - s.lat) * 111, 2) +
+              Math.pow((p.lon - s.lon) * 111 * cosLat, 2));
+            if (d < dMin) dMin = d;
+          });
+          var score = dMin - p.dist * 0.12;
+          if (score > bestScore) { bestScore = score; best = p; }
+        });
+        if (!best) break;
+        sel.push(best);
+      }
+      pts = sel;
+      // widok obejmuje polskie wybrzeże: gwarantujemy punkty na Bałtyku
+      // przy głównych portach, inaczej próbkowanie może ominąć wybrzeże
+      // i przy widoku na Polskę nie byłoby widać prawie żadnych statków
+      // gwarantowane punkty na polskim wybrzeżu i Bałtyku (tylko te
+      // w bieżącym widoku), inaczej próbkowanie może ominąć wodę
+      [[54.35, 18.65], [54.62, 18.85], [54.58, 16.85], [54.18, 15.55],
+       [53.95, 14.45], [55.0, 15.0], [55.5, 18.0], [54.8, 20.5]
+      ].forEach(function (cp) {
+        if (cp[0] < b.getSouth() - 0.3 || cp[0] > b.getNorth() + 0.3 ||
+            cp[1] < b.getWest() - 0.3 || cp[1] > b.getEast() + 0.3) return;
+        var near = pts.some(function (p) {
+          return Math.sqrt(Math.pow((p.lat - cp[0]) * 111, 2) +
+            Math.pow((p.lon - cp[1]) * 111 * cosLat, 2)) < 40;
+        });
+        if (near) return;
+        var dy = (cp[0] - c.lat) * 111, dx = (cp[1] - c.lng) * 111 * cosLat;
+        var coast = { lat: cp[0], lon: cp[1], fixed: true,
+                      dist: Math.sqrt(dx * dx + dy * dy) };
+        // zamień najdalszy punkt próbkowania, ale nie inny punkt stały
+        var far = -1;
+        pts.forEach(function (p, i) {
+          if (!p.fixed && (far < 0 || p.dist > pts[far].dist)) far = i;
+        });
+        if (far >= 0) pts[far] = coast;
+      });
+    }
+    pts.sort(function (a, z) { return a.dist - z.dist; });
+    return { pts: pts, limited: limited };
+  }
+  // statki rysuje warstwa GeoJSON (w wielkich portach są ich tysiące,
+  // markery DOM by zabiły WebView); klik szuka statku po MMSI
+  var shipsByMmsi = {}, shipsGeoPending = null;
+  function setShipsData(features) {
+    var data = { type: "FeatureCollection", features: features };
+    var src = null;
+    try { src = map.getSource("ships"); } catch (e) { src = null; }
+    if (src) src.setData(data);
+    else shipsGeoPending = data;
+  }
+
+  // ---- KARTA STATKU (jak karta samolotu, po polsku) ----
+  var SHIP_TYPES = {
+    "Cargo": "Drobnicowiec / towarowy", "Tanker": "Zbiornikowiec",
+    "Passenger": "Pasażerski", "Fishing": "Rybacki", "Towing": "Holownik",
+    "Tug": "Holownik", "Port Tender": "Jednostka portowa",
+    "Pilot Vessel": "Pilotówka", "Search and Rescue": "Ratowniczy (SAR)",
+    "Dredging/Underwater Ops": "Pogłębiarka / prace podwodne",
+    "High Speed Craft": "Szybka jednostka", "Sailing": "Żaglowiec",
+    "Pleasure Craft": "Jacht / rekreacyjny", "Military": "Wojskowy",
+    "Anti-Pollution": "Zwalczanie zanieczyszczeń", "Local Vessel": "Jednostka lokalna",
+    "Other": "Inny", "Unknown": "Nieznany typ"
+  };
+  var NAV_STATUS = {
+    0: "W drodze (silnik)", 1: "Na kotwicy", 2: "Bez napędu / niezdolny do manewru",
+    3: "Ograniczona zdolność manewrowa", 4: "Ograniczony zanurzeniem",
+    5: "Przycumowany (w porcie)", 6: "Na mieliźnie", 7: "Połowy",
+    8: "W drodze (żagle)", 9: "Szybka jednostka w drodze",
+    11: "Holowanie", 12: "Pchanie / holowanie burtowe",
+    14: "Sygnał ratunkowy AIS-SART", 15: "Status nieokreślony"
+  };
+  // bandera z pierwszych trzech cyfr MMSI (kod MID)
+  var FLAGS = {
+    "261": "Polska", "211": "Niemcy", "218": "Niemcy", "219": "Dania",
+    "220": "Dania", "265": "Szwecja", "266": "Szwecja", "257": "Norwegia",
+    "258": "Norwegia", "259": "Norwegia", "230": "Finlandia", "276": "Estonia",
+    "275": "Łotwa", "277": "Litwa", "273": "Rosja", "209": "Cypr",
+    "210": "Cypr", "212": "Cypr", "215": "Malta", "229": "Malta",
+    "248": "Malta", "249": "Malta", "256": "Malta",
+    "636": "Liberia", "637": "Liberia", "538": "Wyspy Marshalla",
+    "370": "Panama", "371": "Panama", "372": "Panama", "373": "Panama",
+    "311": "Bahamy", "308": "Bahamy", "309": "Bahamy",
+    "244": "Holandia", "245": "Holandia", "246": "Holandia",
+    "232": "Wielka Brytania", "233": "Wielka Brytania",
+    "234": "Wielka Brytania", "235": "Wielka Brytania",
+    "226": "Francja", "227": "Francja", "228": "Francja",
+    "224": "Hiszpania", "225": "Hiszpania", "247": "Włochy",
+    "237": "Grecja", "239": "Grecja", "240": "Grecja", "241": "Grecja",
+    "271": "Turcja", "272": "Ukraina", "205": "Belgia", "250": "Irlandia",
+    "255": "Portugalia (Madera)", "263": "Portugalia", "214": "Mołdawia",
+    "238": "Chorwacja", "262": "Czarnogóra", "264": "Rumunia",
+    "207": "Bułgaria", "251": "Islandia", "231": "Wyspy Owcze",
+    "563": "Singapur", "564": "Singapur", "565": "Singapur",
+    "477": "Hongkong", "412": "Chiny", "413": "Chiny", "414": "Chiny",
+    "416": "Tajwan", "431": "Japonia", "432": "Japonia",
+    "440": "Korea Południowa", "441": "Korea Południowa",
+    "503": "Australia", "512": "Nowa Zelandia", "316": "Kanada",
+    "338": "USA", "366": "USA", "367": "USA", "368": "USA", "369": "USA",
+    "319": "Kajmany", "341": "Saint Kitts i Nevis", "375": "Saint Vincent",
+    "376": "Saint Vincent", "377": "Saint Vincent",
+    "525": "Indonezja", "533": "Malezja", "548": "Filipiny",
+    "574": "Wietnam", "567": "Tajlandia", "419": "Indie",
+    "422": "Iran", "403": "Arabia Saudyjska", "470": "ZEA",
+    "466": "Katar", "461": "Oman", "601": "RPA", "620": "Komory",
+    "710": "Brazylia", "725": "Chile", "701": "Argentyna"
+  };
+  // kody polskich portów w polu destination (LOCODE)
+  var PL_PORTS = {
+    "PLGDN": "Gdańsk", "PLGDY": "Gdynia", "PLSZZ": "Szczecin",
+    "PLSWI": "Świnoujście", "PLKOL": "Kołobrzeg", "PLUST": "Ustka",
+    "PLDAR": "Darłowo", "PLHEL": "Hel", "PLWLA": "Władysławowo",
+    "PLLEB": "Łeba", "PLROW": "Rowy", "PLPUK": "Puck", "PLJAS": "Jastarnia",
+    "PLKRY": "Krynica Morska", "PLELG": "Elbląg", "PLFRO": "Frombork",
+    "PLTOL": "Tolkmicko", "PLNMO": "Nowe Warpno", "PLTRZ": "Trzebież",
+    "PLPOL": "Police", "PLDZI": "Dziwnów", "PLMRZ": "Mrzeżyno",
+    "PLREW": "Rewal", "PLMIE": "Międzyzdroje", "PLWOL": "Wolin",
+    "PLKAM": "Kamień Pomorski", "PLSTE": "Stepnica"
+  };
+  var shipCard = document.getElementById("ship-card");
+  var selectedMmsi = null, shipPhotoCache = {}, lastShip = null;
+  function closeShipCard() {
+    shipCard.hidden = true;
+    selectedMmsi = null;
+    syncMenuBtn();
+  }
+  window.__closeShipCard = closeShipCard;
+  document.getElementById("ship-close").addEventListener("click", closeShipCard);
+  function shipTypePl(s) {
+    return SHIP_TYPES[s.vesselType] || s.vesselType || "";
+  }
+  // łodzie, jachty i łodzie rybackie: typ AIS albo długość poniżej 30 m
+  // (tak łapią się też pilotówki i jednostki portowe)
+  function isSmallBoat(s) {
+    if (["Fishing", "Sailing", "Pleasure Craft", "Local Vessel"]
+        .indexOf(s.vesselType) !== -1) return true;
+    var len = (s.dimensionToBow || 0) + (s.dimensionToStern || 0);
+    return len > 0 && len < 30;
+  }
+  function shipStatusPl(s) {
+    var sog = s.speedOverGround || 0;
+    var st = NAV_STATUS[s.navigationalStatus];
+    if (st && s.navigationalStatus !== 15) return st;
+    return sog > 0.5 ? "W ruchu" : "Stoi";
+  }
+  function etaPl(eta) {
+    var m = /^(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(eta || "");
+    if (!m) return "";
+    var mo = +m[1], d = +m[2], h = +m[3], mi = +m[4];
+    if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59) return "";
+    return d + "." + (mo < 10 ? "0" : "") + mo + ", godz. " +
+      (h < 10 ? "0" : "") + h + ":" + (mi < 10 ? "0" : "") + mi;
+  }
+  function destPl(dest) {
+    if (!dest) return "";
+    var d = String(dest).trim();
+    if (!d) return "";
+    var code = d.replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 5);
+    if (PL_PORTS[code]) return PL_PORTS[code] + " (" + code + ")";
+    return d;
+  }
+  function renderShipCard(s) {
+    lastShip = s;
+    document.getElementById("ship-title").innerHTML =
+      tic("ship") + esc(s.name || ("MMSI " + s.mmsi));
+    var sub = [];
+    var typ = shipTypePl(s);
+    if (typ) sub.push(esc(typ));
+    if (isSmallBoat(s)) sub.push("mała jednostka");
+    var flag = FLAGS[String(s.mmsi).slice(0, 3)];
+    if (flag) sub.push("bandera: " + esc(flag));
+    if (s.callSign) sub.push("znak " + esc(s.callSign));
+    document.getElementById("ship-sub").innerHTML = sub.join(" · ");
+
+    var sog = s.speedOverGround;
+    var spd, spdU;
+    if (sog == null) { spd = "—"; spdU = ""; }
+    else if (settings.speedUnits === "kmh") {
+      spd = (sog * 1.852).toFixed(1).replace(".", ","); spdU = "km/h";
+    } else {
+      spd = sog.toFixed(1).replace(".", ",");
+      spdU = "węzłów · " + Math.round(sog * 1.852) + " km/h";
+    }
+    var course = s.courseOverGround != null ? s.courseOverGround : s.heading;
+    var len = (s.dimensionToBow || 0) + (s.dimensionToStern || 0);
+    var wid = (s.dimensionToPort || 0) + (s.dimensionToStarboard || 0);
+    var dims = len > 0 ? len + " m" : "—";
+    var dimsU = (len > 0 && wid > 0) ? "× " + wid + " m" : "";
+    var dest = destPl(s.destination);
+    var eta = etaPl(s.estimatedTimeOfArrival);
+    var cells =
+      cell("STATUS", esc(shipStatusPl(s)), "") +
+      cell("PRĘDKOŚĆ", spd, spdU) +
+      cell("KURS", course == null ? "—" : Math.round(course) + "°", "") +
+      cell("CEL", dest ? esc(dest) : "—", eta ? "ETA " + eta : "") +
+      cell("MMSI", esc(s.mmsi), "") +
+      cell("IMO", s.imoNumber ? esc(s.imoNumber) : "—", "") +
+      cell("DŁUGOŚĆ × SZEROKOŚĆ", dims, dimsU) +
+      cell("ZANURZENIE", s.draught > 0 ? String(s.draught).replace(".", ",") + " m" : "—", "");
+    document.getElementById("ship-grid").innerHTML = cells;
+    shipCard.hidden = false;
+    syncMenuBtn();
+  }
+  function stripTags(html) {
+    var d = document.createElement("div");
+    d.innerHTML = html || "";
+    return (d.textContent || "").trim();
+  }
+  function loadShipPhoto(s) {
+    var box = document.getElementById("ship-photo");
+    var imo = s.imoNumber ? String(s.imoNumber) : "";
+    if (!imo) { box.innerHTML = ""; return; }
+    if (shipPhotoCache[imo] !== undefined) {
+      box.innerHTML = shipPhotoCache[imo] || "";
+      return;
+    }
+    box.innerHTML = "";
+    // zdjęcie tylko pewnie tego statku: numer IMO w tytule/opisie pliku
+    // albo nazwa statku w tytule (Wikimedia Commons, wolne licencje)
+    var url = "https://commons.wikimedia.org/w/api.php?action=query&format=json" +
+      "&generator=search&gsrsearch=" + encodeURIComponent("IMO " + imo) +
+      "&gsrnamespace=6&gsrlimit=8&prop=imageinfo" +
+      "&iiprop=url%7Cextmetadata&iiurlwidth=640";
+    getJSON(url, function (d) {
+      var html = "";
+      var pages = d && d.query && d.query.pages
+        ? Object.keys(d.query.pages).map(function (k) { return d.query.pages[k]; })
+        : [];
+      pages.sort(function (a, b) { return (a.index || 99) - (b.index || 99); });
+      var nameNorm = String(s.name || "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ")
+        .replace(/\s+/g, " ").trim();
+      var chosen = null, chosenByName = null;
+      pages.forEach(function (pg) {
+        var ii = pg.imageinfo && pg.imageinfo[0];
+        if (!ii || !ii.thumburl) return;
+        var em = ii.extmetadata || {};
+        var desc = stripTags(em.ImageDescription && em.ImageDescription.value);
+        if (pg.title.indexOf(imo) !== -1 || desc.indexOf(imo) !== -1) {
+          if (!chosen) chosen = pg;
+        } else if (nameNorm && pg.title.toUpperCase().indexOf(nameNorm) !== -1) {
+          if (!chosenByName) chosenByName = pg;
+        }
+      });
+      var pg = chosen || chosenByName;
+      if (pg) {
+        var ii = pg.imageinfo[0], em = ii.extmetadata || {};
+        var artist = stripTags(em.Artist && em.Artist.value);
+        var lic = stripTags(em.LicenseShortName && em.LicenseShortName.value);
+        html = '<img src="' + esc(ii.thumburl) + '" alt="Zdjęcie statku">' +
+          '<div class="cap">Zdjęcie: ' + esc(artist || "Wikimedia Commons") +
+          (lic ? " · " + esc(lic) : "") +
+          (ii.descriptionurl
+            ? ' · <a href="' + esc(ii.descriptionurl) + '">Wikimedia Commons</a>' : "") +
+          '</div>';
+      }
+      shipPhotoCache[imo] = html;
+      if (selectedMmsi === s.mmsi) box.innerHTML = html;
+    });
+  }
+  function openShipCard(s) {
+    planeCard.hidden = true;
+    selectedHex = null;
+    selectedMmsi = s.mmsi;
+    renderShipCard(s);
+    loadShipPhoto(s);
+  }
+
+  // Pobieranie statków z poszanowaniem limitu źródła (20 zapytań/min/IP):
+  // maks. 16 punktów na widok, maks. 3 zapytania naraz, własny budżet
+  // 18 zapytań na 65 s, cache punktów (przy ruchu mapy 5 min, przy
+  // odświeżaniu co minutę punkty starsze niż 55 s pobieramy od nowa).
+  // Wcześniej leciało 16 zapytań naraz przy każdym ruchu mapy, więc po
+  // starcie + przybliżeniu na lokalizację limit pękał i wszystkie
+  // zapytania dostawały 429 — stąd „źródło chwilowo niedostępne”.
+  var shipsAt = 0, shipsKey = "", shipGen = 0, shipRetryTimer = null;
+  var shipCache = {}, shipReqAt = [], lastShipCount = null;
+  function shipBudgetWait(now) {
+    shipReqAt = shipReqAt.filter(function (t) { return now - t < 65000; });
+    if (shipReqAt.length < 18) return 0;
+    return shipReqAt[0] + 65000 - now;
+  }
+  function loadShips(force) {
+    if (!state.ships) return;
+    if (map.isMoving && map.isMoving()) return; // moveend pobierze po ruchu
+    var view = shipPointsForView();
+    var key = view.pts.map(function (p) {
+      return p.lat.toFixed(2) + "," + p.lon.toFixed(2);
+    }).join(";");
+    var now = Date.now();
+    if (!force && key === shipsKey && now - shipsAt < 30000) return;
+    shipsKey = key; shipsAt = now;
+    var gen = ++shipGen; // nowy widok unieważnia poprzednią rundę
+    if (shipRetryTimer) { clearTimeout(shipRetryTimer); shipRetryTimer = null; }
+
+    var byMmsi = {}, okPoints = 0, failPoints = 0;
+    var limitHit = false, retryAfterMs = 0, queue = [];
+    view.pts.forEach(function (pt) {
+      pt.ck = pt.lat.toFixed(2) + "," + pt.lon.toFixed(2);
+      var cached = shipCache[pt.ck];
+      pt.hadCache = !!cached;
+      if (cached) {
+        okPoints++;
+        cached.ships.forEach(function (s) { byMmsi[s.mmsi] = s; });
+      }
+      var freshMs = force ? 55000 : 300000;
+      if (!cached || now - cached.at > freshMs) queue.push(pt);
+    });
+    if (okPoints) drawShips(byMmsi, true, view.limited, queue.length ? "loading" : null);
+    if (!queue.length) {
+      if (!okPoints) drawShips(byMmsi, false, view.limited, null);
+      return;
+    }
+
+    var idx = 0, active = 0, finished = false;
+    function scheduleRetry(ms) {
+      if (shipRetryTimer) clearTimeout(shipRetryTimer);
+      shipRetryTimer = setTimeout(function () {
+        shipRetryTimer = null;
+        if (gen === shipGen && state.ships) { shipsKey = ""; loadShips(false); }
+      }, ms);
+    }
+    function finish() {
+      if (finished || gen !== shipGen) return;
+      finished = true;
+      drawShips(byMmsi, okPoints > 0, view.limited,
+        limitHit ? "limit" : (failPoints ? "partial" : null));
+      if (limitHit) scheduleRetry(Math.max(retryAfterMs, 20000));
+      else if (failPoints) scheduleRetry(30000);
+    }
+    function pump() {
+      if (gen !== shipGen) return;
+      while (active < 3 && idx < queue.length && !limitHit) {
+        var wait = shipBudgetWait(Date.now());
+        if (wait > 0) { limitHit = true; retryAfterMs = wait + 1000; break; }
+        start(queue[idx++]);
+      }
+      if (active === 0 && (idx >= queue.length || limitHit)) finish();
+    }
+    function start(pt) {
+      active++;
+      shipReqAt.push(Date.now());
+      getJSON("https://api.facha.dev/v1/ship/radius/" +
+        pt.lat.toFixed(2) + "/" + pt.lon.toFixed(2) + "/30",
+        function (d, status, retrySec) {
+          active--;
+          if (gen !== shipGen) return;
+          if (Array.isArray(d)) {
+            okPoints++;
+            shipCache[pt.ck] = { at: Date.now(), ships: d };
+            d.forEach(function (s) { byMmsi[s.mmsi] = s; });
+            drawShips(byMmsi, true, view.limited, "loading"); // stopniowo
+          } else if (status === 429) {
+            limitHit = true;
+            retryAfterMs = retrySec > 0 ? retrySec * 1000 : 65000;
+          } else if (!pt.retried && (status === 0 || status >= 500)) {
+            pt.retried = true;
+            queue.splice(idx, 0, pt); // jedna ponowna próba, w budżecie
+          } else if (!pt.hadCache) {
+            failPoints++;
+          }
+          setTimeout(pump, 250);
+        });
+    }
+    pump();
+  }
+  function drawShips(byMmsi, okAny, limited, note) {
+    if (!state.ships) {
+      document.getElementById("n-ships").textContent = "";
+      return;
+    }
+    if (!okAny) {
+      if (lastShipCount !== null) {
+        setMsg("ships", "<span class='err'>" + tic("ship") + " Nie udało się odświeżyć statków" +
+          (note === "limit" ? " (limit źródła)" : "") +
+          " — pokazuję ostatnie dane.</span>");
+      } else {
+        document.getElementById("n-ships").textContent = "(0)";
+        setMsg("ships", "<span class='err'>" + tic("ship") + " " + (note === "limit"
+          ? "Źródło statków ma limit zapytań — spróbuję ponownie za chwilę."
+          : "Brak danych o statkach — źródło chwilowo niedostępne.") + "</span>");
+      }
+      return;
+    }
+    var b = map.getBounds();
+    var ships = Object.keys(byMmsi).map(function (k) { return byMmsi[k]; })
+      .filter(function (s) {
+        if (s.latitude == null || s.longitude == null) return false;
+        if (s.latitude < b.getSouth() || s.latitude > b.getNorth()) return false;
+        var lon = s.longitude;
+        return (lon >= b.getWest() && lon <= b.getEast()) ||
+               (lon + 360 >= b.getWest() && lon + 360 <= b.getEast()) ||
+               (lon - 360 >= b.getWest() && lon - 360 <= b.getEast());
+      });
+    var moving = 0, boats = 0;
+    shipsByMmsi = {};
+    var features = ships.map(function (s) {
+      shipsByMmsi[s.mmsi] = s;
+      var sog = s.speedOverGround || 0;
+      var isMoving = sog > 0.5;
+      if (isMoving) moving++;
+      var small = isSmallBoat(s) ? 1 : 0;
+      if (small) boats++;
+      var course = s.courseOverGround != null ? s.courseOverGround : s.heading;
+      if (selectedMmsi && s.mmsi === selectedMmsi && !shipCard.hidden) {
+        renderShipCard(s); // karta odświeża się razem z danymi
+      }
+      return { type: "Feature",
+        geometry: { type: "Point", coordinates: [s.longitude, s.latitude] },
+        properties: { mmsi: s.mmsi, course: course || 0, moving: isMoving ? 1 : 0, small: small } };
+    });
+    setShipsData(features);
+    lastShipCount = ships.length;
+    document.getElementById("n-ships").textContent = "(" + ships.length + ")";
+    if (!ships.length && !note) {
+      setMsg("ships", tic("ship") + " Statków i łodzi w widoku: <b>0</b> — warstwa jest włączona, " +
+        "ale tu nie ma statków. Przesuń mapę nad morze albo do portu, " +
+        "żeby je zobaczyć. (dane AIS mogą być opóźnione)");
+    } else {
+      setMsg("ships", tic("ship") + " Statków i łodzi w widoku: <b>" + ships.length +
+        "</b>, w ruchu: " + moving + ", łodzi/jachtów/rybackich: " + boats +
+        "<br><span class=\"lg-swatch\" style=\"color:#9caf5f\">" + tic("ship") +
+        "</span> duże statki w ruchu · <span class=\"lg-swatch\" style=\"color:#a8a794\">" +
+        tic("ship") + "</span> stojące · <span class=\"lg-swatch\" style=\"color:#38bdf8\">" +
+        tic("ship") + "</span> łodzie, jachty i rybackie" +
+        (note === "loading" ? "<br>Pobieram kolejne obszary…" :
+         note === "limit" ? "<br>Część obszaru odświeży się za chwilę — limit źródła (20 zapytań/min)." :
+         note === "partial" ? "<br>Część obszaru chwilowo niedostępna." : "") +
+        (limited && note !== "loading"
+          ? "<br>Przy dużym oddaleniu statki są próbkowane w widoku (źródło daje tylko koła 30 km) — przybliż mapę, żeby zobaczyć wszystkie." : "") +
+        "<br>(dane AIS mogą być opóźnione)");
+    }
+  }
+
+  // ---- KAMERY i RADARY: warstwy GeoJSON (dane statyczne) ----
+  // Kamery: tylko z podglądem online i linkiem (kamery_geo.js) — kamery
+  // monitoringu bez podglądu celowo usunięte z mapy. Radary: fotoradary
+  // + odcinkowe pomiary (radary.js).
+  function fc(features) { return { type: "FeatureCollection", features: features }; }
+  function pt(lon, lat, props) {
+    return { type: "Feature", geometry: { type: "Point", coordinates: [lon, lat] },
+             properties: props };
+  }
+  var camsOnline = window.KAMERY_GEO || [], radarsData = window.RADARY || [];
+  // liczniki pokazujemy dopiero po włączeniu warstwy
+
+  var geoReady = false;
+  function setGeoVisible(key) {
+    if (!geoReady) return;
+    var vis = state[key] ? "visible" : "none";
+    var ids = key === "cams" ? ["cams-online"] : key === "ships" ? ["ships", "ships-small"] : ["radars"];
+    ids.forEach(function (id) { map.setLayoutProperty(id, "visibility", vis); });
+  }
+  function popupAt(lngLat, html) {
+    new maplibregl.Popup({ offset: 10 }).setLngLat(lngLat).setHTML(html).addTo(map);
+  }
+  map.on("load", function () {
+    map.addSource("cams-online", { type: "geojson", data: fc(camsOnline.map(function (c) {
+      return pt(c.lon, c.lat, { n: c.n, u: c.u, a: c.a ? 1 : 0 });
+    })) });
+    map.addLayer({ id: "cams-online", type: "circle", source: "cams-online",
+      layout: { visibility: "none" },
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 4, 10, 7, 14, 10],
+        "circle-color": "#d6c48f",
+        "circle-stroke-color": "#ffffff", "circle-stroke-width": 2
+      } });
+    map.addSource("radars", { type: "geojson", data: fc(radarsData.map(function (r) {
+      return pt(r[1], r[0], { limit: r[2], typ: r[3] });
+    })) });
+    map.addLayer({ id: "radars", type: "circle", source: "radars",
+      layout: { visibility: "none" },
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 3.5, 10, 6.5, 14, 9],
+        "circle-color": ["match", ["get", "typ"], 1, "#facc15", "#fb923c"],
+        "circle-stroke-color": "#7c2d12", "circle-stroke-width": 1.5
+      } });
+    // statki: trójkąt SDF obracany wg kursu, oliwkowy w ruchu, szary stojący;
+    // łodzie/jachty/rybackie: węższy trójkąt, błękitny, mniejszy
+    function triImage(name, pts) {
+      var cnv = document.createElement("canvas");
+      cnv.width = 28; cnv.height = 28;
+      var ctx = cnv.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.closePath(); ctx.fill();
+      map.addImage(name, ctx.getImageData(0, 0, 28, 28), { sdf: true });
+    }
+    triImage("ship-tri", [[14, 2], [24, 25], [14, 19], [4, 25]]);
+    triImage("boat-tri", [[14, 4], [20, 23], [14, 18], [8, 23]]);
+    map.addSource("ships", { type: "geojson",
+      data: shipsGeoPending || fc([]) });
+    shipsGeoPending = null;
+    map.addLayer({ id: "ships", type: "symbol", source: "ships",
+      filter: ["!=", ["get", "small"], 1],
+      layout: {
+        visibility: state.ships ? "visible" : "none",
+        "icon-image": "ship-tri",
+        "icon-size": ["interpolate", ["linear"], ["zoom"], 5, 0.55, 10, 0.8, 14, 1.05],
+        "icon-rotate": ["get", "course"],
+        "icon-rotation-alignment": "map",
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true
+      },
+      paint: {
+        "icon-color": ["match", ["get", "moving"], 1, "#9caf5f", "#a8a794"],
+        "icon-halo-color": "#11130e", "icon-halo-width": 1
+      } });
+    map.addLayer({ id: "ships-small", type: "symbol", source: "ships",
+      filter: ["==", ["get", "small"], 1],
+      layout: {
+        visibility: state.ships ? "visible" : "none",
+        "icon-image": "boat-tri",
+        "icon-size": ["interpolate", ["linear"], ["zoom"], 5, 0.45, 10, 0.65, 14, 0.85],
+        "icon-rotate": ["get", "course"],
+        "icon-rotation-alignment": "map",
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true
+      },
+      paint: {
+        "icon-color": ["match", ["get", "moving"], 1, "#38bdf8", "#7d8fa3"],
+        "icon-halo-color": "#11130e", "icon-halo-width": 1
+      } });
+    geoReady = true;
+    setGeoVisible("cams");
+    setGeoVisible("radars");
+    setGeoVisible("ships");
+
+    ["ships", "ships-small"].forEach(function (id) {
+      map.on("click", id, function (e) {
+        var s = shipsByMmsi[e.features[0].properties.mmsi];
+        if (s) openShipCard(s);
+      });
+    });
+
+    map.on("click", "cams-online", function (e) {
+      var p = e.features[0].properties;
+      popupAt(e.lngLat, "<b>" + tic("camera") + esc(p.n) + "</b><br>Kamera online<br>" +
+        (Number(p.a) ? "(pozycja przybliżona — środek miejscowości)<br>" : "") +
+        "<a href='" + esc(p.u) + "'>Otwórz kamerę</a>");
+    });
+    map.on("click", "radars", function (e) {
+      var p = e.features[0].properties;
+      popupAt(e.lngLat, "<b>" + tic("speedcam") + " " +
+        (Number(p.typ) === 1 ? "Odcinkowy pomiar prędkości" : "Fotoradar") + "</b>" +
+        (Number(p.limit) ? "<br>Limit: " + Number(p.limit) + " km/h" : ""));
+    });
+    ["cams-online", "radars", "ships", "ships-small"].forEach(function (id) {
+      map.on("mouseenter", id, function () { map.getCanvas().style.cursor = "pointer"; });
+      map.on("mouseleave", id, function () { map.getCanvas().style.cursor = ""; });
+    });
+  });
+
+  // ---- przełączniki warstw ----
+  // Na starcie i przy każdym wejściu na MAPA wszystkie warstwy są
+  // odznaczone; włącza je sam Marecki i dopiero wtedy pobieramy dane.
+  // Włączona = kolor + ikona zaznaczenia, wyłączona = ciemna/szara bez niej i bez licznika.
+  var chipIds = { planes: "chip-planes", ships: "chip-ships",
+                  cams: "chip-cams", radars: "chip-radars" };
+  var countIds = { planes: "n-planes", ships: "n-ships",
+                   cams: "n-cams", radars: "n-radars" };
+  function setLayer(key, on, loader) {
+    state[key] = on;
+    var el = document.getElementById(chipIds[key]);
+    el.classList.toggle("on", on);
+    var stEl = el.querySelector("[data-state]");
+    if (stEl) stEl.innerHTML = tic(on ? "check" : "circle");
+    el.setAttribute("aria-pressed", on ? "true" : "false");
+    el.title = on ? "Warstwa włączona" : "Warstwa wyłączona";
+    if (!on) {
+      document.getElementById(countIds[key]).textContent = "";
+      setMsg(key, "");
+      if (key === "ships") {
+        shipGen++; // unieważnij pobieranie w toku
+        if (shipRetryTimer) { clearTimeout(shipRetryTimer); shipRetryTimer = null; }
+        closeShipCard();
+      }
+      if (key === "planes") {
+        planeGen++; // unieważnij pobieranie w toku
+        planesPending = false;
+        planeCard.hidden = true;
+        selectedHex = null;
+        syncMenuBtn();
+      }
+    } else if (key === "cams") {
+      document.getElementById("n-cams").textContent = "(" + camsOnline.length + ")";
+      setMsg("cams", tic("camera") + " Kamery na mapie to tylko te z podglądem online "
+        + "(klik otwiera podgląd); pełna wyszukiwarka 1395 kamer jest w zakładce KAMERY");
+    } else if (key === "radars") {
+      document.getElementById("n-radars").textContent = "(" + radarsData.length + ")";
+      setMsg("radars", tic("speedcam") + " Radary: pomarańczowe = fotoradary, żółte = odcinkowy "
+        + "pomiar prędkości (OpenStreetMap/CANARD; mobilnych patroli nie ma "
+        + "w publicznych danych)");
+    } else {
+      document.getElementById(countIds[key]).textContent = "(…)";
+      setMsg(key, key === "planes" ? tic("plane") + " Samoloty: pobieram dane…"
+                                   : tic("ship") + " Statki: pobieram dane…");
+    }
+    if (key === "cams" || key === "radars" || key === "ships") {
+      setGeoVisible(key);
+    } else if (on) {
+      layers[key].forEach(function (m) { m.addTo(map); });
+    } else {
+      layers[key].forEach(function (m) { m.remove(); });
+    }
+    if (on && loader) loader(true);
+  }
+  function bindChip(key, loader) {
+    document.getElementById(chipIds[key]).addEventListener("click", function () {
+      setLayer(key, !state[key], loader);
+    });
+  }
+  bindChip("planes", loadPlanes);
+  bindChip("ships", loadShips);
+  bindChip("cams", null);
+  bindChip("radars", null);
+  // warstwy startowe z ustawień programu (domyślnie wszystkie odznaczone);
+  // aplikacja woła __resetLayers przy każdym wejściu na MAPA, także gdy
+  // strona mapy została w pamięci WebView po powrocie z ekranu głównego
+  function applyStartLayers() {
+    ["planes", "ships", "cams", "radars"].forEach(function (key) {
+      var loader = key === "planes" ? loadPlanes
+                 : key === "ships" ? loadShips : null;
+      setLayer(key, !!settings.layers[key], loader);
+    });
+  }
+  window.__resetLayers = applyStartLayers;
+
+  // ---- MOJA LOKALIZACJA: start na bieżącej pozycji, niebieska kropka ----
+  // Bez zgody / bez sygnału mapa zostaje na Polsce, bez komunikatu błędu.
+  var meMarker = null, mePos = null, meCentered = false;
+  function onMe(pos, center) {
+    mePos = [pos.coords.longitude, pos.coords.latitude];
+    if (!meMarker) {
+      var el = document.createElement("div");
+      el.className = "me-dot";
+      meMarker = new maplibregl.Marker({ element: el })
+        .setLngLat(mePos)
+        .setPopup(new maplibregl.Popup({ offset: 14 }).setHTML("<b>" + tic("pin") + "Tu jesteś</b>"))
+        .addTo(map);
+    } else {
+      meMarker.setLngLat(mePos);
+    }
+    if (center) {
+      meCentered = true;
+      map.flyTo({ center: mePos, zoom: 12, duration: 1200 });
+      // samoloty dla nowego widoku odświeżą się po ruchu mapy (moveend)
+    }
+  }
+  function locate(center, quiet) {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      function (pos) { onMe(pos, center); },
+      function () {
+        if (!quiet) setMsg("me", "<span class='err'>" + tic("pin") + " Nie udało się ustalić lokalizacji — sprawdź GPS i zgodę aplikacji.</span>");
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+  }
+  document.getElementById("locate-btn").addEventListener("click", function () {
+    setMsg("me", "");
+    if (mePos) {
+      map.flyTo({ center: mePos, zoom: Math.max(map.getZoom(), 12), duration: 1000 });
+    }
+    locate(true, false);
+  });
+  // przy otwarciu zakładki: wycentruj na bieżącej lokalizacji (raz),
+  // potem tylko aktualizuj kropkę, nie ruszając mapy
+  locate(true, true);
+  if (navigator.geolocation) {
+    navigator.geolocation.watchPosition(
+      function (pos) { onMe(pos, !meCentered); },
+      function () {},
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 });
+  }
+
+  // warstwy startowe z ustawień (domyślnie odznaczone — dane lecą dopiero
+  // po włączeniu warstwy); interwały odświeżają tylko włączone warstwy
+  var planeTimer = null;
+  function startPlaneTimer() {
+    if (planeTimer) clearInterval(planeTimer);
+    planeTimer = setInterval(function () { loadPlanes(true); },
+      settings.planeRefreshSec * 1000);
+  }
+  // aplikacja woła to od razu po zmianie ustawienia, bez restartu
+  window.__applySettings = function (json) {
+    var oldLayers = JSON.stringify(settings.layers);
+    var oldRefresh = settings.planeRefreshSec;
+    var oldUnits = settings.speedUnits;
+    try {
+      mergeSettings(typeof json === "string" ? JSON.parse(json) : json);
+    } catch (e) { return; }
+    if (settings.planeRefreshSec !== oldRefresh) startPlaneTimer();
+    if (settings.speedUnits !== oldUnits) {
+      if (lastPlane && !planeCard.hidden) renderPlaneCard(lastPlane);
+      if (lastShip && !shipCard.hidden) renderShipCard(lastShip);
+    }
+    if (JSON.stringify(settings.layers) !== oldLayers) applyStartLayers();
+  };
+  document.querySelectorAll("[data-state]").forEach(function (el) {
+    el.innerHTML = tic("circle");
+  });
+  document.querySelectorAll("[data-state]").forEach(function (el) {
+    el.innerHTML = tic("circle");
+  });
+  applyStartLayers();
+  startPlaneTimer();
+  setInterval(function () { loadShips(true); }, 60000);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radar Mareckiego — Pogoda</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#11130e;color:#f0ebdb;font-family:"Roboto Condensed",sans-serif;padding:14px 12px 30px}
+  h1{font-size:23px;letter-spacing:.1em;color:#e8a33d}
+  .sub{color:#a8a794;font-size:13px;margin:4px 0 12px;line-height:1.45}
+  .row{display:flex;gap:8px;flex-wrap:wrap} .row .btn{flex:1 1 auto} #searchBtn{flex:0 1 auto}
+  #q{flex:1;min-width:0;font-size:17px;padding:13px 14px;border-radius:6px;border:1px solid #e8a33d;background:#1b1e16;color:#fff;outline:none}
+  button{font-family:inherit;cursor:pointer}
+  .btn{padding:11px 10px;min-width:0;max-width:100%;white-space:normal;overflow-wrap:break-word;line-height:1.25;text-align:center;border-radius:6px;border:1px solid #5c5236;background:#262a1e;color:#f0ebdb;font-size:14px;font-weight:bold}
+  .btn.amber{background:#e8a33d;color:#11130e;border-color:#e8a33d}
+  #results{margin-top:8px}
+  .result{display:block;width:100%;overflow-wrap:break-word;text-align:left;padding:12px 14px;margin-bottom:6px;border-radius:6px;border:1px solid #3d3a2c;background:#1b1e16;color:#f0ebdb;font-size:15px;line-height:1.35}
+  #status{color:#a8a794;font-size:14px;line-height:1.5;margin:14px 2px}
+  .card{background:linear-gradient(180deg,#20241a,#14160f);border:1px solid #5c5236;border-radius:6px;padding:16px;margin-bottom:12px}
+  .place{font-size:14px;overflow-wrap:break-word;letter-spacing:.08em;color:#e8a33d;font-weight:bold;text-transform:uppercase}
+  .temp{font-size:56px;line-height:1;font-weight:bold;margin:8px 0 2px}
+  .desc{font-size:18px;overflow-wrap:break-word;color:#f0ebdb}
+  .feels{color:#a8a794;font-size:14px;margin-top:4px}
+  .src{color:#a8a794;font-size:12px;margin-top:8px;line-height:1.45;overflow-wrap:break-word}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+  .stat{min-width:0;background:#1b1e16;border:1px solid #3d3a2c;border-radius:6px;padding:11px 12px}
+  .stat .k{color:#a8a794;font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+  .stat .v{font-size:18px;overflow-wrap:break-word;word-break:normal;font-weight:bold;margin-top:3px}
+  h2{font-size:15px;letter-spacing:.12em;color:#e8a33d;margin:20px 0 10px}
+  .hours{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch}
+  .hour{flex:0 0 76px;text-align:center;background:#1b1e16;border:1px solid #3d3a2c;border-radius:6px;padding:10px 4px}
+  .hour .h{color:#a8a794;font-size:12px}.hour .t{font-size:19px;font-weight:bold;margin:5px 0}.hour .p{color:#9caf5f;font-size:12px}
+  .day{display:flex;align-items:center;gap:10px;background:#1b1e16;border:1px solid #3d3a2c;border-radius:6px;padding:12px 14px;margin-bottom:7px}
+  .day .name{flex:1;min-width:0;overflow-wrap:break-word}.day .name b{display:block;font-size:16px}.day .name span{color:#a8a794;font-size:12px}
+  .day .rain{color:#9caf5f;font-size:13px;white-space:nowrap}.day .mm{font-size:17px;font-weight:bold;white-space:nowrap}
+  .foot{color:#7d7f6e;font-size:12px;margin-top:18px;line-height:1.5}
+  .btn .tico{margin-right:6px;vertical-align:-3px}
+  .btn.amber .tico{color:#11130e}
+  h1 .tico{margin-right:8px;vertical-align:-3px}
+  .place .tico{margin-right:6px;vertical-align:-3px}
+  .stat .k .tico{margin-right:5px;vertical-align:-3px}
+  .cond{display:flex;align-items:center;gap:14px}
+  .cond .tico svg{width:58px;height:58px}
+  .hour .wic{margin:4px 0 0;line-height:0}
+  .hour .wic .tico svg{width:24px;height:24px}
+  .day .wic{line-height:0}
+  .day .wic .tico svg{width:30px;height:30px}
+  @media (orientation:landscape){body{max-width:1100px;margin:0 auto}.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+  <h1><span data-ic="cloud-sun"></span>POGODA</h1>
+  <div class="sub">Pogoda dla Twojej okolicy i prognoza na 7 dni. Możesz też wyszukać inną miejscowość.</div>
+  <div class="row">
+    <input id="q" type="search" placeholder="Szukaj miejscowości…" autocomplete="off">
+    <button class="btn amber" id="searchBtn"><span data-ic="search"></span>Szukaj</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button class="btn" id="locBtn" style="flex:1"><span data-ic="target"></span>Moja lokalizacja</button>
+    <button class="btn" id="refreshBtn"><span data-ic="refresh"></span>Odśwież</button>
+  </div>
+  <div id="results"></div>
+  <div id="status">Ustalam Twoją lokalizację…</div>
+  <div id="content"></div>
+  <div class="foot">Temperatura bieżąca: stacja IMGW (jeśli jest w pobliżu), prognoza: model ICON / Open-Meteo, korygowana o bieżący pomiar. Wyszukiwarka miejscowości: OpenStreetMap / Nominatim. Prognoza jest orientacyjna.</div>
+
+<script src="tactical-icons.js"></script>
+<script>
+var statusEl=document.getElementById('status'), contentEl=document.getElementById('content'),
+    qEl=document.getElementById('q'), resultsEl=document.getElementById('results');
+var currentPlace=null;
+var STATIONS=[["Białystok",53.132,23.159],["Bielsko Biała",49.812,19.029],["Chojnice",53.695,17.561],["Częstochowa",50.812,19.113],["Elbląg",54.199,19.441],["Gdańsk",54.348,18.654],["Gorzów",52.731,15.24],["Hel",54.624,18.728],["Jelenia Góra",50.903,15.734],["Kalisz",51.747,18.08],["Kasprowy Wierch",49.232,19.982],["Katowice",50.214,19.006],["Kętrzyn",54.076,21.375],["Kielce",50.854,20.61],["Kłodzko",50.434,16.642],["Koło",52.202,18.636],["Kołobrzeg",54.176,15.576],["Koszalin",54.191,16.177],["Kozienice",51.585,21.55],["Kraków",50.047,19.997],["Krosno",49.689,21.753],["Legnica",51.205,16.175],["Lesko",49.469,22.33],["Leszno",51.844,16.58],["Lębork",54.539,17.747],["Lublin",51.251,22.57],["Łeba",54.759,17.555],["Łódź",51.769,19.457],["Mikołajki",53.798,21.577],["Mława",53.112,20.383],["Nowy Sącz",49.625,20.691],["Olsztyn",53.777,20.477],["Opole",50.667,17.924],["Ostrołęka",53.084,21.567],["Piła",53.151,16.738],["Płock",52.535,19.714],["Poznań",52.408,16.934],["Przemyśl",49.784,22.789],["Racibórz",50.092,18.22],["Resko",53.773,15.406],["Rzeszów",50.013,22.016],["Sandomierz",50.679,21.75],["Słubice",52.356,14.566],["Sulejów",51.355,19.889],["Suwałki",54.103,22.932],["Szczecin",53.43,14.593],["Szczecinek",53.708,16.694],["Śnieżka",50.736,15.74],["Świnoujście",53.827,14.336],["Tarnów",50.026,20.964],["Terespol",52.077,23.622],["Toruń",53.015,18.597],["Ustka",54.581,16.861],["Warszawa",52.232,21.007],["Wieluń",51.22,18.57],["Włodawa",51.541,23.529],["Wrocław",51.126,16.978],["Zakopane",49.276,19.969],["Zamość",50.721,23.26],["Zielona Góra",51.928,15.549],["Siedlce",52.167,22.283]];
+var cbSeq=0,cbs={};
+window.__netCb=function(id,ok,body,status,retry){var cb=cbs[id];delete cbs[id];if(cb)cb(ok?body:null,status||0);};
+function getJSON(url,done){
+  if(window.PanelNet&&PanelNet.fetch){
+    var id=++cbSeq;cbs[id]=function(body,status){
+      if(!body)return done(null,status);
+      try{done(JSON.parse(body),status);}catch(e){done(null,status);}
+    };
+    PanelNet.fetch(url,id);
+  }else{
+    fetch(url).then(function(r){if(!r.ok)return done(null,r.status);return r.json().then(function(d){done(d,r.status);});})
+      .catch(function(){done(null,0);});
+  }
+}
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function num(v,d){return v==null||isNaN(v)?'—':Number(v).toFixed(d==null?0:d).replace('.',',');}
+var CODES={0:'Bezchmurnie',1:'Przeważnie bezchmurnie',2:'Częściowe zachmurzenie',3:'Pochmurno',45:'Mgła',48:'Mgła osadzająca szron',51:'Mżawka',53:'Mżawka',55:'Silna mżawka',56:'Marznąca mżawka',57:'Marznąca mżawka',61:'Słaby deszcz',63:'Deszcz',65:'Silny deszcz',66:'Marznący deszcz',67:'Marznący deszcz',71:'Słaby śnieg',73:'Śnieg',75:'Silny śnieg',77:'Krupa śnieżna',80:'Przelotny deszcz',81:'Przelotny deszcz',82:'Silny przelotny deszcz',85:'Przelotny śnieg',86:'Silny przelotny śnieg',95:'Burza',96:'Burza z gradem',99:'Burza z gradem'};
+function wdesc(c){return CODES[c]||'Pogoda zmienna';}
+function wicon(c,isDay){
+  if(c===0)return isDay===0?'moon':'sun';
+  if(c===1||c===2)return isDay===0?'cloud':'cloud-sun';
+  if(c===3)return 'cloud';
+  if(c===45||c===48)return 'fog';
+  if(c>=71&&c<=77||c===85||c===86)return 'snow';
+  if(c>=95)return 'storm';
+  if(c>=51)return 'rain';
+  return 'cloud';
+}
+function windDir(deg){
+  if(deg==null||isNaN(deg))return '';
+  var dirs=['północny','północno-wschodni','wschodni','południowo-wschodni','południowy','południowo-zachodni','zachodni','północno-zachodni'];
+  return dirs[Math.round(((deg%360)+360)%360/45)%8];
+}
+function distKm(lat1,lon1,lat2,lon2){
+  var R=6371,dLa=(lat2-lat1)*Math.PI/180,dLo=(lon2-lon1)*Math.PI/180;
+  var a=Math.sin(dLa/2)*Math.sin(dLa/2)+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLo/2)*Math.sin(dLo/2);
+  return 2*R*Math.asin(Math.sqrt(a));
+}
+function nearestObs(lat,lon,rows){
+  if(!rows||!rows.length)return null;
+  var byName={};
+  rows.forEach(function(r){byName[r.stacja]=r;});
+  var best=null,near=[];
+  STATIONS.forEach(function(st){
+    var r=byName[st[0]]; if(!r||r.temperatura==null)return;
+    var dist=distKm(lat,lon,st[1],st[2]);
+    if(dist>150)return;
+    var parts=String(r.data_pomiaru||'').split('-');
+    if(parts.length!==3)return;
+    // godzina_pomiaru w API IMGW jest w UTC
+    var when=Date.UTC(+parts[0],+parts[1]-1,+parts[2],+r.godzina_pomiaru||0);
+    var ageH=(Date.now()-when)/3600000;
+    if(ageH<-1||ageH>3)return;
+    var o={name:st[0],dist:dist,temp:parseFloat(r.temperatura),when:when,
+      windKmh:r.predkosc_wiatru==null?null:parseFloat(r.predkosc_wiatru)*3.6,
+      windDir:r.kierunek_wiatru==null?null:parseFloat(r.kierunek_wiatru),
+      humidity:r.wilgotnosc_wzgledna==null?null:parseFloat(r.wilgotnosc_wzgledna),
+      pressure:r.cisnienie==null?null:parseFloat(r.cisnienie)};
+    near.push(o);
+    if(dist<=50&&(!best||dist<best.dist))best=o;
+  });
+  if(!best)return null;
+  // mediana sasiadow (do 150 km, bez najblizszej stacji) do kontroli wiarygodnosci
+  var others=near.filter(function(o){return o.name!==best.name;})
+    .map(function(o){return o.temp;}).sort(function(a,b){return a-b;});
+  best.neighborMedian=others.length?others[Math.floor(others.length/2)]:null;
+  best.neighborCount=others.length;
+  return best;
+}
+function loadWeather(lat,lon,name){
+  currentPlace={lat:lat,lon:lon,name:name};
+  statusEl.textContent='Pobieram pogodę: '+name+'…';
+  var url='https://api.open-meteo.com/v1/forecast?latitude='+encodeURIComponent(lat)
+    +'&longitude='+encodeURIComponent(lon)
+    +'&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m'
+    +'&hourly=temperature_2m,precipitation_probability,precipitation,weather_code'
+    +'&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,sunrise,sunset'
+    +'&models=icon_seamless&timezone=auto&forecast_days=7&wind_speed_unit=kmh'
+    +'&_='+Date.now();
+  var forecast=null,obsRows=null,pending=2,failed=false;
+  function done(){
+    if(--pending>0)return;
+    if(!forecast||!forecast.current){
+      statusEl.textContent='Nie udało się pobrać pogody. Sprawdź internet i spróbuj ponownie przyciskiem Odśwież.';
+      return;
+    }
+    statusEl.textContent='';
+    render(forecast,name,nearestObs(lat,lon,obsRows),Date.now());
+  }
+  getJSON(url,function(d){forecast=d;done();});
+  getJSON('https://danepubliczne.imgw.pl/api/data/synop?_='+Date.now(),function(d){obsRows=d;done();});
+}
+function stat(icon,k,v){return '<div class="stat"><div class="k">'+tic(icon)+k+'</div><div class="v">'+v+'</div></div>';}
+function render(d,name,obs,fetchedAt){
+  var c=d.current, html='';
+  // Kontrola wiarygodnosci stacji: pomiar odrzucamy tylko, gdy rozjezdza sie
+  // o ponad 4 st. C ZAROWNO z modelem, JAK I z mediana sasiednich stacji
+  // (sam halny potrafi dac stacji +3-4 st. C wzgledem sasiadow i to jest prawda).
+  var obsTrusted=!!obs;
+  if(obs&&obs.neighborMedian!=null
+      &&Math.abs(obs.temp-c.temperature_2m)>4
+      &&Math.abs(obs.temp-obs.neighborMedian)>4){
+    obsTrusted=false;
+  }
+  // korekta biasu: roznica pomiar IMGW - model ICON dla godziny pomiaru,
+  // pelna teraz, liniowo do zera po 12 h; dotyczy TYLKO prognozy,
+  // biezaca temperatura to surowy pomiar stacji
+  var bias=0;
+  if(obsTrusted&&d.hourly&&d.hourly.time){
+    var bestI=-1,bestDiff=1e18;
+    for(var i=0;i<d.hourly.time.length;i++){
+      var diff=Math.abs(new Date(d.hourly.time[i]).getTime()-obs.when);
+      if(diff<bestDiff){bestDiff=diff;bestI=i;}
+    }
+    if(bestI>=0&&d.hourly.temperature_2m[bestI]!=null){
+      bias=obs.temp-d.hourly.temperature_2m[bestI];
+      if(bias>5)bias=5; if(bias<-5)bias=-5;
+    }
+  }
+  var nowMs=Date.now();
+  function corrTemp(v,whenMs){
+    if(v==null||!bias)return v;
+    var aheadH=Math.max(0,(whenMs-nowMs)/3600000);
+    var f=Math.max(0,1-aheadH/12);
+    return v+bias*f;
+  }
+  var curTemp=obsTrusted?obs.temp:c.temperature_2m;
+  var ft=new Date(fetchedAt||Date.now());
+  var fh=('0'+ft.getHours()).slice(-2)+':'+('0'+ft.getMinutes()).slice(-2);
+  var srcLine;
+  if(obs){
+    var ot=new Date(obs.when);
+    var oh=('0'+ot.getHours()).slice(-2)+':00';
+    var nextH=('0'+((ot.getHours()+1)%24)).slice(-2)+':00';
+    if(obsTrusted){
+      srcLine='Pomiar: stacja IMGW '+obs.name+' '+num(obs.temp,1)+'°C o '+oh
+        +' ('+num(obs.dist)+' km stąd). Model ICON: '+num(c.temperature_2m,1)+'°C.'
+        +' Pomiar co godzinę, następny ok. '+nextH+'. Pobrano '+fh+'.';
+      // halny: ciepla stacja, silny wiatr z poludnia/poludniowego wschodu, suche powietrze
+      if(obs.neighborMedian!=null&&obs.temp-obs.neighborMedian>=2.5
+          &&obs.windKmh!=null&&obs.windKmh>=18
+          &&obs.windDir!=null&&obs.windDir>=120&&obs.windDir<=210
+          &&obs.humidity!=null&&obs.humidity<55){
+        srcLine+=' Przy stacji wieje halny, dlatego jest cieplej niż w okolicy.';
+      }
+    }else{
+      srcLine='Pomiar stacji IMGW '+obs.name+' ('+num(obs.temp,1)+'°C o '+oh
+        +') mocno różni się od modelu i sąsiednich stacji, więc pokazuję model ICON: '
+        +num(c.temperature_2m,1)+'°C. Pobrano '+fh+'.';
+    }
+  }else{
+    srcLine='Model ICON (Open-Meteo): '+num(c.temperature_2m,1)+'°C. Brak stacji IMGW w pobliżu. Pobrano '+fh+'.';
+  }
+  // wiatr/wilgotnosc/cisnienie ze stacji, gdy pomiar jest wiarygodny
+  var windKmh=obsTrusted&&obs.windKmh!=null?obs.windKmh:c.wind_speed_10m;
+  var windDeg=obsTrusted&&obs.windDir!=null?obs.windDir:c.wind_direction_10m;
+  var hum=obsTrusted&&obs.humidity!=null?obs.humidity:c.relative_humidity_2m;
+  var pres=obsTrusted&&obs.pressure!=null?obs.pressure:c.pressure_msl;
+  html+='<div class="card"><div class="place">'+tic('pin')+esc(name)+'</div>'
+    +'<div class="cond">'+tic(wicon(c.weather_code,c.is_day))
+    +'<div><div class="temp">'+num(curTemp,obsTrusted?1:0)+'°C</div>'
+    +'<div class="desc">'+esc(wdesc(c.weather_code))+'</div>'
+    +'<div class="feels">'+tic('thermometer')+' Odczuwalna '+num(c.apparent_temperature+bias)+'°C</div><div class="src">'+esc(srcLine)+'</div></div></div>'
+    +'<div class="grid">'
+    +stat('wind','Wiatr',num(windKmh)+' km/h')
+    +stat('compass','Kierunek',esc(windDir(windDeg))+' '+num(windDeg)+'°')
+    +stat('wind','Porywy',num(c.wind_gusts_10m)+' km/h')
+    +stat('droplet','Wilgotność',num(hum)+'%')
+    +stat('gauge','Ciśnienie',num(pres)+' hPa')
+    +stat('cloud','Zachmurzenie',num(c.cloud_cover)+'%')
+    +stat('rain','Opady teraz',num(c.precipitation,1)+' mm')
+    +stat(c.is_day?'sun':'moon','Pora',c.is_day?'Dzień':'Noc')
+    +'</div></div>';
+  if(d.hourly&&d.hourly.time){
+    var now=Date.now(), start=0;
+    for(var i=0;i<d.hourly.time.length;i++){if(new Date(d.hourly.time[i]).getTime()>=now-3600000){start=i;break;}}
+    html+='<h2>NAJBLIŻSZE GODZINY</h2><div class="hours">';
+    for(var j=start;j<Math.min(start+24,d.hourly.time.length);j++){
+      var t=new Date(d.hourly.time[j]);
+      var hh=('0'+t.getHours()).slice(-2)+':00';
+      var prob=d.hourly.precipitation_probability?d.hourly.precipitation_probability[j]:null;
+      html+='<div class="hour"><div class="h">'+hh+'</div><div class="wic">'+tic(wicon(d.hourly.weather_code?d.hourly.weather_code[j]:3,1))+'</div><div class="t">'+num(corrTemp(d.hourly.temperature_2m[j],t.getTime()))+'°</div>'
+        +'<div class="p">'+(prob==null?'':num(prob)+'% opadów')+'</div></div>';
+    }
+    html+='</div>';
+  }
+  if(d.daily&&d.daily.time){
+    var days=['niedziela','poniedziałek','wtorek','środa','czwartek','piątek','sobota'];
+    html+='<h2>PROGNOZA NA 7 DNI</h2>';
+    for(var k=0;k<d.daily.time.length;k++){
+      var dt=new Date(d.daily.time[k]+'T12:00:00');
+      var label=k===0?'Dziś':(k===1?'Jutro':days[dt.getDay()]);
+      var date=('0'+dt.getDate()).slice(-2)+'.'+('0'+(dt.getMonth()+1)).slice(-2);
+      var rain=d.daily.precipitation_sum?d.daily.precipitation_sum[k]:null;
+      var rprob=d.daily.precipitation_probability_max?d.daily.precipitation_probability_max[k]:null;
+      html+='<div class="day"><div class="wic">'+tic(wicon(d.daily.weather_code[k],1))+'</div><div class="name"><b>'+label+' '+date+'</b><span>'+esc(wdesc(d.daily.weather_code[k]))+'</span></div>'
+        +'<div class="rain">'+(rprob==null?'':num(rprob)+'%')+(rain==null?'':'<br>'+num(rain,1)+' mm')+'</div>'
+        +'<div class="mm">'+num(d.daily.temperature_2m_min[k]+(k===0?bias*0.5:0))+'° / '+num(d.daily.temperature_2m_max[k]+(k===0?bias*0.5:0))+'°</div></div>';
+    }
+  }
+  contentEl.innerHTML=html;
+}
+function myLocation(){
+  resultsEl.innerHTML='';
+  statusEl.textContent='Ustalam Twoją lokalizację…';
+  if(window.PanelNet&&PanelNet.getLocation){
+    try{
+      var loc=JSON.parse(PanelNet.getLocation());
+      if(loc&&loc.lat!=null&&loc.lon!=null){
+        loadWeather(loc.lat,loc.lon,loc.place||'Twoja lokalizacja');
+        return;
+      }
+    }catch(e){}
+  }
+  if(navigator.geolocation){
+    navigator.geolocation.getCurrentPosition(function(pos){
+      loadWeather(pos.coords.latitude,pos.coords.longitude,'Twoja lokalizacja');
+    },function(){
+      statusEl.textContent='Nie udało się ustalić lokalizacji. Włącz lokalizację w telefonie i zgodę dla programu albo wyszukaj miejscowość powyżej.';
+    },{timeout:12000,maximumAge:300000});
+  }else{
+    statusEl.textContent='Brak dostępu do lokalizacji. Wyszukaj miejscowość powyżej.';
+  }
+}
+function search(){
+  var q=qEl.value.trim();
+  if(!q)return;
+  statusEl.textContent='Szukam: '+q+'…';
+  resultsEl.innerHTML='';
+  var url='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&addressdetails=1&accept-language=pl&countrycodes=pl&q='+encodeURIComponent(q);
+  getJSON(url,function(d){
+    if(!d||!d.length){
+      statusEl.textContent='Nie znaleziono takiej miejscowości. Sprawdź pisownię albo spróbuj bez polskich znaków.';
+      return;
+    }
+    statusEl.textContent='Wybierz miejscowość:';
+    d.forEach(function(r){
+      var b=document.createElement('button');
+      b.className='result';
+      b.textContent=r.display_name;
+      b.onclick=function(){
+        resultsEl.innerHTML='';
+        var a=r.address||{};
+        var name=a.city||a.town||a.village||a.municipality||r.name||q;
+        loadWeather(parseFloat(r.lat),parseFloat(r.lon),name);
+      };
+      resultsEl.appendChild(b);
+    });
+  });
+}
+document.getElementById('locBtn').onclick=myLocation;
+document.getElementById('searchBtn').onclick=search;
+document.getElementById('refreshBtn').onclick=function(){
+  if(currentPlace)loadWeather(currentPlace.lat,currentPlace.lon,currentPlace.name);
+  else myLocation();
+};
+qEl.addEventListener('keydown',function(e){if(e.key==='Enter')search();});
+myLocation();
+</script>
+</body>
+</html>

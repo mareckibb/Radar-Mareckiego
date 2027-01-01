@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ikona taktyczna: bursztynowa linia, styl schematu aplikacji. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="@android:color/transparent"
+        android:strokeColor="#E8A33D" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M12 3a8 8 0 0 1 8 8H4a8 8 0 0 1 8-8Z"/>
+    <path android:fillColor="@android:color/transparent"
+        android:strokeColor="#E8A33D" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M12 11v6.5a3 3 0 0 0 6 0"/>
+    <path android:fillColor="@android:color/transparent"
+        android:strokeColor="#E8A33D" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M2 21c2-1.4 4-1.4 6 0s4 1.4 6 0 4-1.4 6 0"/>
+</vector>

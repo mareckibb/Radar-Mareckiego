@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ikona taktyczna: bursztynowa linia, styl schematu aplikacji. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="@android:color/transparent"
+        android:strokeColor="#E8A33D" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M5.5 15.5L7 9.8A2 2 0 0 1 8.9 8.3h6.2A2 2 0 0 1 17 9.8l1.5 5.7"/>
+    <path android:fillColor="@android:color/transparent"
+        android:strokeColor="#E8A33D" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M4 15.5h16V19h-2.2"/>
+    <path android:fillColor="@android:color/transparent"
+        android:strokeColor="#E8A33D" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M4 19h2.2"/>
+    <path android:fillColor="@android:color/transparent"
+        android:strokeColor="#E8A33D" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M7.5 16.4a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4Z"/>
+    <path android:fillColor="@android:color/transparent"
+        android:strokeColor="#E8A33D" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M16.5 16.4a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4Z"/>
+    <path android:fillColor="@android:color/transparent"
+        android:strokeColor="#E8A33D" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M9.2 18.1h5.6"/>
+    <path android:fillColor="@android:color/transparent"
+        android:strokeColor="#E8A33D" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M8.2 8.3L7.4 12h9.2l-.8-3.7"/>
+</vector>
